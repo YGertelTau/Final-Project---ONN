@@ -1,0 +1,12 @@
+.claude/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.ipynb_checkpoints/
+scratch/
+.DS_Store
+*.egg-info/
+.idea/
+.vscode/

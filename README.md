@@ -1,0 +1,40 @@
+# Final Project — Optical Neural Network
+
+Tools, analyses, and notes supporting the optical neural network final project
+(SLM-based Fourier-optics system).
+
+## Layout
+
+```
+tools/            one folder per tool: code + README + results/
+docs/theory/      cross-tool write-ups (Fourier optics primer, etc.)
+docs/references.md    papers, course material, links
+scratch/          freeform experiments (gitignored)
+```
+
+## Tools
+
+| Tool | Folder | Purpose |
+|---|---|---|
+| `fourier_spatial` | [`tools/fourier_spatial`](tools/fourier_spatial) | Maps an angular difference at a 4f input plane to a spatial separation at the Fourier plane. |
+
+## Setup
+
+```bash
+python -m venv .venv
+# Windows
+.venv\Scripts\activate
+# macOS / Linux
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Python 3.10+ recommended.
+
+## Conventions
+
+- `snake_case` folders and files; tool folder name matches its main script.
+- Units live in identifiers (`wavelength_nm`, `focal_length_mm`, `delta_x_mm`).
+- Result files are self-describing: `<tool>_<key-params>.<ext>` (e.g., `sweep_633nm_f200mm.csv`).
+- Each tool has its own `README.md` with theory, usage, and a short writeup for each result file.
+- Throwaway work goes in `scratch/` (not tracked).
