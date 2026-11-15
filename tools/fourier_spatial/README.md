@@ -1,80 +1,63 @@
 # fourier_spatial
 
 ## Purpose
-Map an angular difference between two plane-wave components at the input of a
-4f system to their spatial separation at the Fourier plane of a lens with
-focal length `f`.
+Small, reusable primitive: convert a plane-wave tilt angle at the lens input to
+its spot position at the Fourier (back focal) plane, and back. Intended to be
+imported by larger tools (multi-beam layouts on the SLM, separations, fit
+checks, ...).
 
-## Theory
-A thin lens performs an optical Fourier transform of the field at its front
-focal plane. A plane wave tilted by angle `θ` is focused to a point at
-
-```
-x = f · tan(θ)
-```
-
-in the back focal (Fourier) plane. Two components separated by an angular
-difference `Δθ` (symmetric about a center angle `θ₀`) are therefore separated
-by
+## Theory (paraxial Fourier optics)
+Under Fresnel propagation a lens of focal length `f` produces the Fourier
+transform of its input field at the back focal plane:
 
 ```
-Δx = f · [ tan(θ₀ + Δθ/2) − tan(θ₀ − Δθ/2) ]
+U_f(x) ∝ FT{U_in}(f_x = x / (λ f))
 ```
 
-which reduces to the paraxial `Δx ≈ f · Δθ` for small on-axis angles. In
-spatial-frequency terms, `f_x = sin(θ)/λ`, and the lens maps `f_x ↦ λ·f·f_x`.
+A plane wave tilted by `θ` has spatial frequency `f_x = sin(θ)/λ`, so it
+focuses to
 
-Assumptions: thin ideal lens, paraxial regime, monochromatic plane-wave
-components, input at the front focal plane. See
-[`docs/theory/fourier_optics_primer.md`](../../docs/theory/fourier_optics_primer.md)
-for when this geometric result breaks down and a numerical FT is needed.
-
-## Usage
-
-CLI:
-```bash
-python fourier_spatial.py <wavelength_nm> <angular_diff> <focal_length_mm> [--unit deg|rad|mrad] [--center <angle>]
+```
+x = λ · f · f_x = f · sin(θ)          θ = asin(x / f)   (|x| < f)
 ```
 
-Example:
-```bash
-python fourier_spatial.py 633 0.5 200 --unit deg
-# -> delta_x (exact)    = 1.74534 mm
-#    delta_x (paraxial) = 1.74533 mm
-#    delta_fx           = 13.7861 1/mm
-```
+- `λ` cancels in the position; it is only needed to report `f_x`.
+- Beams that cross the lens off-axis (height `R`) are **not** shifted at the
+  Fourier plane — the offset only adds a linear phase in the pupil. So every
+  laser hitting the lens at `(R, 0)` lands at `f·sin θ` regardless of `R`.
+- `paraxial_error_mm = f·(tanθ − sinθ) ≈ f·θ³/2` is the gap to the
+  non-paraxial geometric (thin-lens chief-ray) position. Compare it to your
+  tolerance (e.g. 0.1 mm). At f = 200 mm across a 15 mm SLM (|x| ≤ 7.5 mm)
+  it is ≤ ~5 µm; it grows as `x³/f²`, so it matters only for short `f`.
 
-Python API:
+See [`docs/theory/fourier_optics_primer.md`](../../docs/theory/fourier_optics_primer.md).
+
+## Python API (radians, mm)
 ```python
-from fourier_spatial import angular_to_spatial_mm
-r = angular_to_spatial_mm(wavelength_nm=633, angular_diff=0.5,
-                          focal_length_mm=200, angle_unit="deg")
-r["delta_x_mm"]           # exact f·tan mapping
-r["delta_x_paraxial_mm"]  # f·Δθ
-r["delta_fx_per_mm"]      # spatial-frequency separation
+import math
+from fourier_spatial import (angle_to_position_mm, position_to_angle_rad,
+                             spatial_freq_per_mm, paraxial_error_mm)
+
+x = angle_to_position_mm(math.radians(1.5), f_mm=200)   # 5.2354 mm
+t = position_to_angle_rad(5.0, f_mm=200)                # rad
+spatial_freq_per_mm(t, wavelength_nm=633)               # cycles/mm
+paraxial_error_mm(t, f_mm=200)                          # mm
 ```
 
-## Inputs / Outputs
-
-| Input | Unit | Notes |
-|---|---|---|
-| `wavelength_nm` | nm | monochromatic |
-| `angular_diff` | deg / rad / mrad | selected via `angle_unit` |
-| `focal_length_mm` | mm | thin-lens focal length |
-| `center_angle` | same as `angular_diff` | mean of the two components (default 0) |
-
-| Output (dict key) | Unit |
-|---|---|
-| `delta_x_mm` | mm |
-| `delta_x_paraxial_mm` | mm |
-| `delta_fx_per_mm` | cycles / mm |
+## CLI
+```bash
+python fourier_spatial.py angle    -f 200 [-l 633] [--unit deg|rad|mrad] [--json] 1.5 -1.5 0
+python fourier_spatial.py position -f 200 [-l 633] [--unit deg|rad|mrad] [--json] 5 -5 0
+python fourier_spatial.py selftest
+```
+Each value gives one row: `theta_<unit>`, `x_mm`, `paraxial_error_mm`, plus `fx_per_mm` if
+`-l` is given. With `--json`, the rows are printed as a list of dicts.
 
 ## Results
-
-- [`results/sweep_633nm_f200mm.csv`](results/sweep_633nm_f200mm.csv) — Δθ = 0.5° → 3° in 0.5° steps at λ = 633 nm, f = 200 mm. Response is near-linear in this range; paraxial matches exact to within ~2 µm at 3°.
+- [`results/sweep_633nm_f200mm.csv`](results/sweep_633nm_f200mm.csv): symmetric pair, Δθ from
+  0.5° to 3° at f = 200 mm. It was made with the earlier f·tan pair formula (see the note in
+  the `.md`).
 
 ## Limitations
-- Delta-function focal spots only — no PSF / finite-aperture diffraction.
-- Thin-lens, paraxial, ideal (no aberrations).
-- Switch to a numerical Fourier transform of the aperture field when you need
-  spot size, resolvability of close spots, apodization effects, or aberrations.
+- Ideal thin lens, monochromatic plane waves, input at the front focal plane.
+- Point spots only. Spot size (PSF), aperture and aberrations need a numerical FT.

@@ -1,6 +1,6 @@
 # Fourier Optics Primer — Geometric Mapping vs. Numerical FT
 
-This note captures when the closed-form `x = f · tan(θ)` mapping used by
+This note covers when the closed-form `x = f · sin(θ)` mapping used by
 [`tools/fourier_spatial`](../../tools/fourier_spatial) is enough, and when
 you need to actually compute a Fourier transform of the input field.
 
@@ -17,15 +17,17 @@ f_x = sin(θ) / λ
 and the lens maps that spatial frequency to the back-focal-plane position
 
 ```
-x = λ · f · f_x  =  f · sin(θ)  ≈  f · tan(θ)   (thin-lens model)
-                              ≈  f · θ         (paraxial)
+x = λ · f · f_x  =  f · sin(θ)     (paraxial Fourier optics, used by the tool)
+                 ≈  f · tan(θ)     (thin-lens chief ray, geometric reference)
+                 ≈  f · θ          (small angle)
 ```
 
-So `f · tan(θ)` is **not** a geometric shortcut competing with Fourier
-optics — it *is* the Fourier-optics result for a pure plane wave, obtained
-by stationary phase / delta-function spectrum. For two tilted plane waves
-the closed form is exact (within the thin-lens / paraxial model) and a
-numerical FFT would reproduce the same peak positions at much higher cost.
+`f · sin(θ)` is the Fourier-optics result for a pure plane wave: a delta
+function in the spectrum lands at `x = λ f f_x`. `f · tan(θ)` is where the
+undeviated chief ray of an ideal thin lens would hit. The two differ by
+`f(tanθ − sinθ) ≈ fθ³/2`. The tool reports this as `paraxial_error_mm`, a
+measure of how much to trust the paraxial model. For tilted plane waves, a
+numerical FFT would only reproduce these peak positions at far higher cost.
 
 ## When a numerical FT earns its keep
 
@@ -46,7 +48,7 @@ hides the physics you care about:
 ## Rule of thumb for this project
 
 - "Where do the diffraction orders / tilted plane waves land?" →
-  closed-form `f · tan(Δθ)` (see `fourier_spatial`).
+  closed-form `f · sin(θ)` (see `fourier_spatial`).
 - "Are two spots separated by more than their width?" / "What's the
   intensity pattern on the detector?" → numerical FT of the actual
   pupil / SLM field.

@@ -5,6 +5,10 @@ Two plane-wave components separated by `Δθ`, symmetric about the optical axis,
 focused by an ideal thin lens of focal length 200 mm. Wavelength 633 nm.
 Swept `Δθ` from 0.5° to 3° in 0.5° steps using `fourier_spatial.py`.
 
+> **Note:** this table was made with the earlier f·tan pair formula. The tool now uses the
+> paraxial Fourier mapping `x = f·sinθ`. For a pair, that gives a Δx smaller than the
+> "exact" column below by at most 3.6 µm (at Δθ = 3°). The conclusions don't change.
+
 ## Data
 See [`sweep_633nm_f200mm.csv`](sweep_633nm_f200mm.csv).
 

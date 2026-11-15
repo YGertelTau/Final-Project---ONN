@@ -16,7 +16,7 @@ scratch/          freeform experiments (gitignored)
 
 | Tool | Folder | Purpose |
 |---|---|---|
-| `fourier_spatial` | [`tools/fourier_spatial`](tools/fourier_spatial) | Maps an angular difference at a 4f input plane to a spatial separation at the Fourier plane. |
+| `fourier_spatial` | [`tools/fourier_spatial`](tools/fourier_spatial) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
 
 ## Setup
 
