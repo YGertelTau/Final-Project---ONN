@@ -17,6 +17,7 @@ scratch/          freeform experiments (gitignored)
 | Tool | Folder | Purpose |
 |---|---|---|
 | `fourier_spatial` | [`tools/fourier_spatial`](tools/fourier_spatial) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
+| `source_placement` | [`tools/source_placement`](tools/source_placement) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
 
 ## Setup
 
