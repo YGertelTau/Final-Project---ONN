@@ -1,7 +1,8 @@
 # Top-level dependencies for the optical neural network tools repo.
-# fourier_spatial currently needs only the Python standard library.
+# fourier_spatial and source_placement need only the Python standard library.
+# complex_encoding needs numpy.
 # Uncomment as tools are added.
 
-# numpy
+numpy
 # scipy
 # matplotlib

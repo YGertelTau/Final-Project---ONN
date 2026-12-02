@@ -18,6 +18,7 @@ scratch/          freeform experiments (gitignored)
 |---|---|---|
 | `fourier_spatial` | [`tools/fourier_spatial`](tools/fourier_spatial) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
 | `source_placement` | [`tools/source_placement`](tools/source_placement) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
+| `complex_encoding` | [`tools/complex_encoding`](tools/complex_encoding) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |
 
 ## Setup
 
