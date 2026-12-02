@@ -9,6 +9,7 @@ Tools, analyses, and notes supporting the optical neural network final project
 tools/            one folder per tool: code + README + results/
 docs/theory/      cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
+equipment_setup/  lab hardware reference: lab_pc/ (PC setup, constraints), slm/ (manuals, LUTs, SDK notes)
 scratch/          freeform experiments (gitignored)
 ```
 
