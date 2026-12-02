@@ -57,6 +57,7 @@ The installer itself (`Blink P1920HDMI + SDK installer 1.1.4.124.msi`) is **not*
   - The leftover `[Global]` section (COM9, 1152-row settings) is an installer default and is ignored.
   - A backup of the earlier version, which used the linear LUT, is next to it as `Preferences.ini.bak-20261202-164302`.
 - The LUT is loaded into the controller each time the SDK starts (`Create_SDK`). It has **not** been saved to the controller's permanent memory with `Store_lut`.
+- **`Preferences.ini` decides which LUT that is.** `Create_SDK` loads whatever LUT the file lists for the COM port, without any notice. If it is left on the linear LUT after a calibration, every later experiment is wrong, with no error. In code, call `Load_lut(0, <path to slm8125_at635.lut>)` explicitly, check the return value, and record `GetLUTFileName` with each dataset.
 - Status LED should be **solid green**. It is.
 
 ### Display & NVIDIA settings
@@ -95,6 +96,11 @@ From comparing `sdk/Blink_C_wrapper.h` with actual behaviour, and with slmsuite 
 | Strings are ASCII | `GetDisplayName`, `GetComPort` and `GetLUTFileName` are declared `wchar_t*` but write **8-bit** strings. Use `ctypes.create_string_buffer`. |
 | `Load_lut` signature | It is `Load_lut(int board, char* path)`. slmsuite 0.5.0 calls `Load_lut(path)`, which is wrong for this SDK version. |
 | `Get_Depth`, `GetMaxFrameRate` | Take a `board` argument (0). |
+| Manual vs header | Where they differ, the header is right. `Store_lut(int board)` stores the **currently loaded** LUT; the manual's `Store_LUT(board, path)` is wrong. `CloseRenderWindow` returns `void`, not 1/0. |
+| `double` returns | `Get_SLMTemp` and `Get_SLMVCom` return `double`. Set `restype = ctypes.c_double`, or ctypes returns meaningless integers. |
+| Silent simulation mode | If no 1920×1200 display is found, `Create_SDK` switches to simulation mode and keeps running. Require `GetSLMFound() == 1`. |
+| Display indices | Counted from 0, **excluding the primary monitor**, so adding a monitor can shift the SLM's index. Find the SLM with `GetDisplayName`, don't hardcode the index. |
+| No timing signal | `Write_image` returns immediately. HDMI has no trigger or "frame applied" signal, so use a fixed delay before capturing, after the 60 Hz frame (16.7 ms) plus the liquid-crystal response. **Settle time: not yet measured.** |
 | slmsuite 10-bit | slmsuite passes plain gray values, not RGBA, and warns that 10-bit is untested. |
 | slmsuite LUT search | Without an explicit `lut_path`, its file-name filter rejects every LUT and fails. Always pass the path. |
 | Working directory | Load the DLL from the `SDK` folder (`os.add_dll_directory`), because it depends on sibling DLLs and `Preferences.ini`. |
@@ -102,6 +108,15 @@ From comparing `sdk/Blink_C_wrapper.h` with actual behaviour, and with slmsuite 
 **Plan:** a small `MeadowlarkHDMI` wrapper (slmsuite `SLM` subclass) that calls the SDK correctly and packs 10-bit RGBA.
 
 Read-only probe results (2026-12-02): `GetSLMFound=1`, `GetNumCOMsFound=1` (COM3), `Get_Depth=10`, `GetMaxFrameRate=60`, `GetChannel=0`, `GetStaticImageSupported=1`.
+
+Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`. It shows images in a fullscreen OpenCV window placed right of the primary monitor and uses the SDK only for the LUT and temperature. So a fullscreen window (like slmsuite's `ScreenMirrored`) with the SDK for the LUT also works. Showing plain 8-bit gray that way gives 10-bit value 4g + (g mod 4): an error of at most 3/1024 of 2π, but only 8-bit precision.
+
+### Open questions
+
+- **LUT after `Delete_SDK`:** does the controller keep the LUT, or revert? Not documented. Until known, keep the SDK open for the whole session, or use `Store_lut`.
+- **`Store_lut` (decision pending):** storing `slm8125_at635.lut` permanently would make every display path safe, Blink or not. The cost is that a calibration must explicitly load the linear LUT and restore the factory one afterwards. Requires firmware ≥ 1.10; check the return value.
+- **Static-image functions:** the header has `CaptureImage`, `RecallFrame`, `EnableLiveHDMI` and `Resync` ("19x12 only"), and `GetStaticImageSupported=1`. They seem to store frames in the controller, which could help speed and timing. Neither the manual nor `sdk_readme.pdf` documents them, so ask Meadowlark support before relying on them.
+- **Settle time:** measure it by switching between two patterns while recording a photodiode or the camera.
 
 ## Calibration (custom LUT for 633 nm)
 
