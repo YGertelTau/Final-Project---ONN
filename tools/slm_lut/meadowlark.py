@@ -11,8 +11,10 @@ Follows the SDK quirks in equipment_setup/slm/README.md:
   - Load_lut(board, path) is verified by reading GetLUTFileName back.
   - 10-bit images go as RGBA with R = bits 9..2, B = bits 1..0 (channel 0 = red).
 
-NOT YET TESTED ON THE HARDWARE.  The display index is counted excluding the primary
-monitor; check list_displays() before relying on display=0.
+Tested on the lab SLM on 2026-12-06: open/close, LUT load and read-back, linear_lut()
+(restores the factory LUT, also after an exception), write_pattern.  Each Load_lut takes
+~29 s; Write_image blocks ~16.8 ms (one 60 Hz frame).  The display index is counted
+excluding the primary monitor; the SLM's display name is just 'Display 1'.
 
     from meadowlark import MeadowlarkSLM
     with MeadowlarkSLM() as slm:              # loads the factory LUT

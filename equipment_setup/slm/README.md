@@ -99,8 +99,9 @@ From comparing `sdk/Blink_C_wrapper.h` with actual behaviour, and with slmsuite 
 | Manual vs header | Where they differ, the header is right. `Store_lut(int board)` stores the **currently loaded** LUT; the manual's `Store_LUT(board, path)` is wrong. `CloseRenderWindow` returns `void`, not 1/0. |
 | `double` returns | `Get_SLMTemp` and `Get_SLMVCom` return `double`. Set `restype = ctypes.c_double`, or ctypes returns meaningless integers. |
 | Silent simulation mode | If no 1920×1200 display is found, `Create_SDK` switches to simulation mode and keeps running. Require `GetSLMFound() == 1`. |
-| Display indices | Counted from 0, **excluding the primary monitor**, so adding a monitor can shift the SLM's index. Find the SLM with `GetDisplayName`, don't hardcode the index. |
-| No timing signal | `Write_image` returns immediately. HDMI has no trigger or "frame applied" signal, so use a fixed delay before capturing, after the 60 Hz frame (16.7 ms) plus the liquid-crystal response. **Settle time: not yet measured.** |
+| Display indices | Counted from 0, **excluding the primary monitor**, so adding a monitor can shift the SLM's index. `GetDisplayName` only returns `'Display 1'`, so it can't identify the SLM; check `GetNumDisplaysFound() == 1`. |
+| `Load_lut` is slow | Each call takes **~29 s** (measured 2026-12-06); `Create_SDK` ~7 s. A script killed between loading the linear LUT and restoring the factory one leaves the linear LUT active. |
+| No timing signal | `Write_image` blocks for about one 60 Hz frame (16.8 ms per call back to back, measured 2026-12-06), but HDMI has no trigger or "LC settled" signal. Use a fixed delay before capturing, covering the liquid-crystal response. **Settle time: not yet measured.** |
 | slmsuite 10-bit | slmsuite passes plain gray values, not RGBA, and warns that 10-bit is untested. |
 | slmsuite LUT search | Without an explicit `lut_path`, its file-name filter rejects every LUT and fails. Always pass the path. |
 | Working directory | Load the DLL from the `SDK` folder (`os.add_dll_directory`), because it depends on sibling DLLs and `Preferences.ini`. |
@@ -108,6 +109,8 @@ From comparing `sdk/Blink_C_wrapper.h` with actual behaviour, and with slmsuite 
 **Plan:** a small `MeadowlarkHDMI` wrapper (slmsuite `SLM` subclass) that calls the SDK correctly and packs 10-bit RGBA.
 
 Read-only probe results (2026-12-02): `GetSLMFound=1`, `GetNumCOMsFound=1` (COM3), `Get_Depth=10`, `GetMaxFrameRate=60`, `GetChannel=0`, `GetStaticImageSupported=1`.
+
+Adapter test (2026-12-06, `tools/slm_lut/meadowlark.py`): `GetNumDisplaysFound=1`, `GetLUTFileName` returns the full LUT path, `Write_image` returns 1, temperature 27.5 °C, VCom 2.52 V. LUT switching linear ↔ factory works and is restored after an exception. The optical effect was not checked.
 
 Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`. It shows images in a fullscreen OpenCV window placed right of the primary monitor and uses the SDK only for the LUT and temperature. So a fullscreen window (like slmsuite's `ScreenMirrored`) with the SDK for the LUT also works. Showing plain 8-bit gray that way gives 10-bit value 4g + (g mod 4): an error of at most 3/1024 of 2π, but only 8-bit precision.
 
@@ -123,8 +126,8 @@ Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`.
 The in-repo implementation of this procedure is [`tools/slm_lut`](../../tools/slm_lut).
 It provides the stripe-grating pattern generator, a pluggable measurement loop
 (any detector that exposes a `measure_fn() -> float`), the phase fit, the
-Meadowlark `.lut` writer, and a ctypes SDK adapter (`meadowlark.py`, not yet tested
-on the hardware) that switches to the linear LUT and restores the factory one.  See its README for the Python API and CLI.
+Meadowlark `.lut` writer, and a ctypes SDK adapter (`meadowlark.py`, tested on
+the SLM 2026-12-06) that switches to the linear LUT and restores the factory one.  See its README for the Python API and CLI.
 
 From the user manual §5, "Generating a Custom LUT Calibration":
 

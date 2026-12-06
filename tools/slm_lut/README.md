@@ -14,7 +14,8 @@ Three layers:
   patterns on any SLM object and any detector callable; no hardware imports.
 - **Hardware adapter** (`meadowlark.py`: `MeadowlarkSLM`): ctypes wrapper of the Blink
   SDK that handles the quirks in [`equipment_setup/slm`](../../equipment_setup/slm/README.md).
-  **Not yet tested on the hardware.**
+  Tested on the SLM on 2026-12-06 (SDK, LUT switching and patterns; the optical
+  effect hasn't been checked yet).
 
 ## Optical setup (manual §5)
 
@@ -170,9 +171,14 @@ Keep more than one wave of modulation in the shifted range.
 
 - One wave only (DiffractiveLUT's "Num Waves" 1.5/2 is not implemented).
 - Global LUT only (no regional 8×8 LUT; the manual says it gains ~1 %).
-- `meadowlark.py` is untested on the hardware. Its display index excludes the primary
-  monitor (check `list_displays()`), and `Load_lut` is verified by reading back
-  `GetLUTFileName` because its return convention isn't documented.
+- `meadowlark.py`: each LUT load takes **~29 s** (opening the SDK ~7 s), so give
+  scripts generous time limits. A script killed during `linear_lut()` can leave the
+  controller on the linear LUT; reopening `MeadowlarkSLM()` restores the factory LUT.
+- `Load_lut` is verified by reading back `GetLUTFileName`, because its return
+  convention isn't documented. Whether that name reflects the controller's actual
+  state (rather than the SDK's own record) hasn't been checked optically.
+- The SLM reports its display name only as `'Display 1'`, so it can't be found by name;
+  `display=0` works with the current monitor setup.
 - `run_calibration` has no retry on measurement failures; wrap `measure_fn` externally.
 - Always inspect the `--plot` output: if a stray order reaches the detector, the
   landmarks can be wrong.
