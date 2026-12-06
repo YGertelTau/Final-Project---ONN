@@ -2,6 +2,7 @@
 # fourier_spatial and source_placement need only the Python standard library.
 # complex_encoding needs numpy.
 # slm_lut needs numpy, scipy and matplotlib.
+# zelux needs numpy, scipy and thorlabs_tsi_sdk (not on PyPI: install from ThorCam, see tools/zelux).
 # Uncomment as tools are added.
 
 numpy

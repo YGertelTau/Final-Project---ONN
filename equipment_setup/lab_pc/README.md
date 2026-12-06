@@ -40,6 +40,7 @@ implemented) and [`../slm/README.md`](../slm/README.md) (SLM details).
 | Device | Interface | Status |
 |---|---|---|
 | Meadowlark 1920×1200 SLM, SN 8125 | HDMI (RTX 3050) + USB serial **COM3** (FTDI FT230X) | Working. See [`../slm`](../slm). |
+| Camera: Thorlabs Zelux CS165CU1 (colour), SN 35287 | USB3 | Working (2026-12-06). Driver and SDK from ThorCam. See [`tools/zelux`](../../tools/zelux). |
 | Camera: VA Imaging (model TBD) | USB3 / GigE, probably GenICam | **Not connected yet.** Needs the vendor SDK or GenTL `.cti` file. Python: `harvesters` (installed). |
 | Power meter: Thorlabs PM100 / PM400 | USB (VISA) | **Not connected yet.** NI-VISA installed; Thorlabs Optical Power Monitor driver **still to install**. Python: `pyvisa`, `ThorlabsPM100` (installed). |
 | COM1, COM2 | Motherboard serial | Unused |
@@ -57,6 +58,8 @@ implemented) and [`../slm/README.md`](../slm/README.md) (SLM details).
 | Meadowlark Blink 1920 HDMI + SDK | 1.1.4.124 | `C:\Program Files\Meadowlark Optics\Blink 1920 HDMI` |
 | NVIDIA driver / Control Panel / NVIDIA App | 596.49 | |
 | FTDI VCP driver | 2.12.36.20 | For the SLM controller's USB serial link |
+| Thorlabs ThorCam | 3.7.0.6 | Zelux driver, native camera SDK and docs, `C:\Program Files\Thorlabs\Scientific Imaging` |
+| Poppler | 26.09.0 | PDF tools (`pdftotext`, `pdftoppm`), installed with winget |
 
 Git commit identity on this PC: `lab-system`.
 
@@ -81,6 +84,8 @@ Key packages:
 | harvesters / genicam | 1.4.3 / 1.6.0 | GenICam cameras |
 | opencv-python | 5.1.0 | Image processing |
 | h5py, tqdm | 3.16.0 / 4.70.1 | Data files, progress bars |
+| thorlabs-tsi-sdk | 0.0.8 | Zelux camera. Not on PyPI: install from ThorCam's zip (see [`tools/zelux`](../../tools/zelux)). |
+| pypdf | 7.2.0 | Reading the vendor PDF manuals |
 | jupyterlab, ipykernel, ipywidgets | 4.6.6 / 7.4.0 / 8.1.9 | Notebooks |
 
 To recreate the environment:
@@ -114,6 +119,7 @@ These are the points that matter when you write code elsewhere and run it on thi
 ### One owner per device
 - Only **one process** at a time can use the SLM (its window and COM3), the camera or the power meter.
 - **Close Blink HDMI** (`BlinkHdmi.exe`) before running scripts, and vice versa.
+- **Close ThorCam** before using the camera from Python. With ThorCam open, the SDK still opens the camera but every frame times out.
 - Always close devices in `finally` blocks or context managers. A crashed script can leave COM3 or the camera locked until its Python process is killed.
 
 ### GPU
@@ -144,6 +150,7 @@ These are the points that matter when you write code elsewhere and run it on thi
 - [ ] Decide whether to store the SLM LUT in the controller's permanent memory (`Store_lut`).
 - [ ] Write a custom LUT for **633 nm** (the factory LUT is for 635 nm).
 - [ ] Write a `MeadowlarkHDMI` wrapper for slmsuite (10-bit RGBA, correct SDK signatures).
+- [x] Zelux camera: ThorCam installed, Python adapter in [`tools/zelux`](../../tools/zelux).
 - [ ] Camera: get the VA Imaging model, then install its SDK or GenTL producer and write an slmsuite camera wrapper.
 - [ ] Install the Thorlabs Optical Power Monitor driver; confirm the PM shows up in `pyvisa`.
 - [ ] IT approval for RustDesk and an SSH port. Then implement the [SSH plan](ssh_setup_suggestion.md).
