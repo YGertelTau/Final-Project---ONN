@@ -1,0 +1,135 @@
+"""
+Minimal ctypes adapter for the Meadowlark 1920×1200 HDMI SLM (Blink SDK 1.1.4.124),
+providing what slm_lut.run_calibration needs: write_pattern(), lut_name(),
+temperature(), plus safe LUT switching.
+
+Follows the SDK quirks in equipment_setup/slm/README.md:
+  - DLL loaded from the SDK folder (it needs its sibling DLLs).
+  - Refuses to run in the SDK's silent simulation mode (GetSLMFound() != 1).
+  - Strings returned by the SDK are 8-bit, despite wchar_t* in the header.
+  - Get_SLMTemp returns double.
+  - Load_lut(board, path) is verified by reading GetLUTFileName back.
+  - 10-bit images go as RGBA with R = bits 9..2, B = bits 1..0 (channel 0 = red).
+
+NOT YET TESTED ON THE HARDWARE.  The display index is counted excluding the primary
+monitor; check list_displays() before relying on display=0.
+
+    from meadowlark import MeadowlarkSLM
+    with MeadowlarkSLM() as slm:              # loads the factory LUT
+        with slm.linear_lut():                # linear LUT, factory LUT restored after
+            dg, I = run_calibration(slm, measure_fn, out_csv="Raw0.csv")
+"""
+
+import ctypes
+import os
+
+import numpy as np
+
+BLINK_DIR = r"C:\Program Files\Meadowlark Optics\Blink 1920 HDMI"
+SDK_DIR = os.path.join(BLINK_DIR, "SDK")
+LUT_DIR = os.path.join(BLINK_DIR, "LUT Files")
+FACTORY_LUT = os.path.join(LUT_DIR, "slm8125_at635.lut")
+LINEAR_LUT = os.path.join(LUT_DIR, "19x12_10bit_linearVoltage.lut")
+
+
+class MeadowlarkSLM:
+    def __init__(self, display=0, board=0, lut=FACTORY_LUT, sdk_dir=SDK_DIR):
+        self.board, self.display = board, display
+        os.add_dll_directory(sdk_dir)
+        lib = ctypes.CDLL(os.path.join(sdk_dir, "Blink_C_wrapper.dll"))
+        lib.Get_SLMTemp.restype = ctypes.c_double
+        lib.Get_SLMVCom.restype = ctypes.c_double
+        lib.Load_lut.argtypes = [ctypes.c_int, ctypes.c_char_p]
+        lib.Write_image.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_ubyte), ctypes.c_int]
+        lib.CloseRenderWindow.restype = None
+        self._lib = lib
+        self._open = False
+
+        lib.Create_SDK()
+        self._open = True
+        try:
+            if lib.GetSLMFound() != 1:
+                raise RuntimeError("SLM display not found: the SDK fell back to simulation mode")
+            if lib.GetNumCOMsFound() < 1:
+                raise RuntimeError("SLM controller USB/COM connection not found")
+            self.height, self.width = lib.Get_Height(), lib.Get_Width()
+            if lib.Get_Depth(board) != 10:
+                raise RuntimeError(f"expected a 10-bit controller, got {lib.Get_Depth(board)}")
+            if lib.GetChannel(board) != 0:
+                raise RuntimeError("controller channel is not 0 (red); RGBA packing assumes red")
+            lib.CreateRenderWindow(display)
+            if lut is not None:
+                self.load_lut(lut)
+        except Exception:
+            self.close()
+            raise
+
+    # --- info -------------------------------------------------------------
+    def _string(self, fn, *args):
+        buf = ctypes.create_string_buffer(512)
+        fn(*args, buf)
+        return buf.value.decode("ascii", errors="replace")
+
+    def list_displays(self):
+        n = self._lib.GetNumDisplaysFound()
+        return [self._string(self._lib.GetDisplayName, i) for i in range(n)]
+
+    def lut_name(self):
+        return self._string(self._lib.GetLUTFileName, self.board)
+
+    def temperature(self):
+        return float(self._lib.Get_SLMTemp(self.board))
+
+    # --- LUT --------------------------------------------------------------
+    def load_lut(self, path):
+        if not os.path.isfile(path):
+            raise FileNotFoundError(path)
+        rc = self._lib.Load_lut(self.board, os.fspath(path).encode("ascii"))
+        loaded = self.lut_name()
+        if os.path.basename(loaded).lower() != os.path.basename(path).lower():
+            raise RuntimeError(f"Load_lut({path!r}) returned {rc}; controller reports {loaded!r}")
+
+    def linear_lut(self, linear=LINEAR_LUT, restore=FACTORY_LUT):
+        """Context manager: linear LUT inside the block, `restore` afterwards (even on error)."""
+        slm = self
+
+        class _Ctx:
+            def __enter__(self):
+                slm.load_lut(linear)
+                return slm
+
+            def __exit__(self, *exc):
+                slm.load_lut(restore)
+                return False
+
+        return _Ctx()
+
+    # --- display ----------------------------------------------------------
+    def write_pattern(self, gray):
+        """Show a (height, width) array of 10-bit gray levels (0–1023)."""
+        g = np.asarray(gray)
+        if g.shape != (self.height, self.width):
+            raise ValueError(f"pattern shape {g.shape} != {(self.height, self.width)}")
+        if g.min() < 0 or g.max() > 1023:
+            raise ValueError("gray levels must be in 0..1023")
+        g = g.astype(np.uint16)
+        rgba = np.zeros((self.height, self.width, 4), dtype=np.uint8)
+        rgba[..., 0] = g >> 2   # R: bits 9..2
+        rgba[..., 2] = g & 3    # B: bits 1..0
+        rc = self._lib.Write_image(self.display,
+                                   rgba.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)), 0)
+        return rc
+
+    # --- lifetime ---------------------------------------------------------
+    def close(self):
+        if self._open:
+            self._lib.CloseRenderWindow(self.display)
+            self._lib.Delete_SDK()
+            self._open = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False

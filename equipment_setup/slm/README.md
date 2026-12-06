@@ -116,14 +116,15 @@ Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`.
 - **LUT after `Delete_SDK`:** does the controller keep the LUT, or revert? Not documented. Until known, keep the SDK open for the whole session, or use `Store_lut`.
 - **`Store_lut` (decision pending):** storing `slm8125_at635.lut` permanently would make every display path safe, Blink or not. The cost is that a calibration must explicitly load the linear LUT and restore the factory one afterwards. Requires firmware ≥ 1.10; check the return value.
 - **Static-image functions:** the header has `CaptureImage`, `RecallFrame`, `EnableLiveHDMI` and `Resync` ("19x12 only"), and `GetStaticImageSupported=1`. They seem to store frames in the controller, which could help speed and timing. Neither the manual nor `sdk_readme.pdf` documents them, so ask Meadowlark support before relying on them.
-- **Settle time:** measure it by switching between two patterns while recording a photodiode or the camera.
+- **Settle time:** measure it by switching between two patterns while recording a photodiode or the camera (`tools/slm_lut` `measure_settle`). Meadowlark's MATLAB example (`sdk/HDMIDiffractiveTest.m`) waits 40 ms ("HDMI card can't load images faster than every 33 ms"); the C++ one and the manual say 10 ms, which is shorter than one HDMI frame.
 
 ## Calibration (custom LUT for 633 nm)
 
 The in-repo implementation of this procedure is [`tools/slm_lut`](../../tools/slm_lut).
 It provides the stripe-grating pattern generator, a pluggable measurement loop
-(any detector that exposes a `measure_fn() -> float`), the phase fit, and the
-Meadowlark `.lut` writer.  See its README for the Python API and CLI.
+(any detector that exposes a `measure_fn() -> float`), the phase fit, the
+Meadowlark `.lut` writer, and a ctypes SDK adapter (`meadowlark.py`, not yet tested
+on the hardware) that switches to the linear LUT and restores the factory one.  See its README for the Python API and CLI.
 
 From the user manual §5, "Generating a Custom LUT Calibration":
 
@@ -133,7 +134,7 @@ From the user manual §5, "Generating a Custom LUT Calibration":
 - **Automatic mode:** `DiffractiveLUT.exe` can also measure by itself, but only with a **National Instruments DAQ** (e.g. USB-6008) and NI-MAX. We don't have one, so we use the static route with the Thorlabs PM or the camera.
 - **Lens:** use a long focal length (≈100–150 mm) so the orders separate; an iris can isolate one order.
 - **Match the experiment:** calibrate at the same angle of incidence and similar laser power as in experiments. Recalibrate if the wavelength or angle changes, or if the SLM runs warm under high power.
-- **LUT offset:** an optional LUT offset trades speed for less phase ripple.
+- **LUT offset:** an optional LUT offset trades speed for less phase ripple. It means calibrating from a lower reference gray (Ref < 1023, variable Ref → 0) and keeping more than one wave of modulation.
 - **Regional LUT:** a regional (8×8) LUT gains only about 1 % and adds latency. Use a global LUT.
 
 ## Optics checklist

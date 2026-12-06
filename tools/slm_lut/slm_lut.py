@@ -6,121 +6,257 @@ Workflow
 --------
 1.  Load the linear voltage LUT on the SLM (19x12_10bit_linearVoltage.lut) so that
     gray level n drives the LC with raw voltage 4n, exposing the raw LC response.
-2.  Display 1024 binary stripe gratings (reference half fixed at gray 1023, variable
-    half stepping from 1023 → 0, 4 px per stripe period).  After each pattern wait
-    ≥ 10 ms for the LC to settle, then record the detector reading.
+    (meadowlark.MeadowlarkSLM.linear_lut() does this and restores the factory LUT.)
+2.  Display binary stripe gratings: reference stripes fixed at gray_ref (1023),
+    variable stripes stepping gray_ref → 0.  After each pattern wait for the frame
+    to be shown and the LC to settle, then record the detector reading.
     Use run_calibration() for this step, passing any detector as a callable.
-3.  Save the measurements as Raw0.csv (delta_gray, intensity).
-4.  Fit the phase curve:   phase_from_intensity(delta_gray, intensities, order)
-5.  Build the LUT:         build_lut(delta_gray, phase)
+3.  Save the measurements as Raw0.csv (delta_gray, intensity) plus a metadata header.
+4.  Fit the phase curve:   dg, phase = phase_from_intensity(delta_gray, intensities, order)
+5.  Build the LUT:         voltages = build_lut(dg, phase)
 6.  Write it:              write_lut(voltages, path)
 
 The binary grating diffracts into orders 0, ±1, ±2 …  Place a single detector at
-either the 1st-order spot (iris at f·sin(λ/d) ≈ 1.9 mm off-axis for d = 32 µm,
-f = 100 mm, λ = 633 nm) or the 0th-order (straight-through beam).  The two orders
-give complementary intensity curves:
-  1st order: I ∝ sin²(ΔΨ/2)   starts at 0, peaks at ΔΨ = π, returns to 0 at 2π
-  0th order: I ∝ cos²(ΔΨ/2)   starts at max, dips to 0 at ΔΨ = π, back at 2π
+either the 1st-order spot or the 0th-order (straight-through beam).  The 1st order
+sits at x₁ = f·tan(asin(λ/d)) ≈ f·λ/d in the lens focal plane, with grating period
+d = 2·stripe_px·pitch (e.g. stripe_px = 4, pitch = 8 µm → d = 64 µm → x₁ ≈ 1.0 mm at
+f = 100 mm, λ = 633 nm).  The two orders give complementary intensity curves:
+  1st order: I ∝ sin²(ΔΨ/2)   null at 0, peak at ΔΨ = π, null again at 2π
+  0th order: I ∝ cos²(ΔΨ/2)   peak at 0, null at ΔΨ = π, peak again at 2π
+The full 1023 → 0 sweep of this SLM spans well over 2π (the factory LUT only uses
+drive voltages 2569–4091), so the data shows several cycles.  Only the first full
+cycle (up to the 2π landmark) is used.
 
 Arrays are (rows, cols) = (y, x).  Gray levels are 10-bit (0–1023).
 Drive voltages are 12-bit (0–4095), related to the linear-LUT gray by V = 4·gray.
 """
 
 import time
+import warnings
 import numpy as np
-from scipy.signal import find_peaks
+from scipy.signal import find_peaks, savgol_filter
+
+TWO_PI = 2 * np.pi
 
 
 # ---------------------------------------------------------------------------
 # Pattern generation
 # ---------------------------------------------------------------------------
 
-def calibration_pattern(gray_var, gray_ref=1023, shape=(1200, 1920), period_px=4):
+def calibration_pattern(gray_var, gray_ref=1023, shape=(1200, 1920), stripe_px=4,
+                        vertical=True):
     """
-    One frame of the calibration grating: vertical stripes alternating between
-    gray_ref (reference half) and gray_var (variable half), period = period_px cols.
+    One frame of the calibration grating: stripes alternating between gray_ref and
+    gray_var, each stripe_px pixels wide (grating period = 2·stripe_px).
 
-    Returns uint16 array of shape (rows, cols).  The caller loops gray_var from
-    1023 → 0, writes each frame to the SLM, waits ≥ 10 ms, then reads the detector.
+    vertical=True  → vertical stripes (gray varies along columns, orders spread in x).
+    vertical=False → horizontal stripes (gray varies along rows, orders spread in y).
+
+    Returns a uint16 array of shape (rows, cols), stripe 0 = reference.
     """
     if not (0 <= gray_var <= 1023):
         raise ValueError(f"gray_var {gray_var} out of range [0, 1023]")
     if not (0 <= gray_ref <= 1023):
         raise ValueError(f"gray_ref {gray_ref} out of range [0, 1023]")
-    if period_px < 2 or period_px % 2 != 0:
-        raise ValueError("period_px must be a positive even integer")
+    if int(stripe_px) != stripe_px or stripe_px < 1:
+        raise ValueError("stripe_px must be a positive integer")
     rows, cols = shape
-    half = period_px // 2
-    j = np.arange(cols, dtype=np.uint16)
-    stripe = np.where((j // half) % 2 == 0, np.uint16(gray_ref), np.uint16(gray_var))
-    return np.broadcast_to(stripe, (rows, cols)).copy()
+    n = cols if vertical else rows
+    idx = np.arange(n)
+    line = np.where((idx // stripe_px) % 2 == 0, gray_ref, gray_var).astype(np.uint16)
+    if vertical:
+        return np.broadcast_to(line, (rows, cols)).copy()
+    return np.broadcast_to(line[:, None], (rows, cols)).copy()
 
 
 # ---------------------------------------------------------------------------
 # Measurement loop
 # ---------------------------------------------------------------------------
 
-def run_calibration(slm, measure_fn, gray_ref=1023, shape=(1200, 1920),
-                    period_px=4, settle_ms=10, out_csv=None):
+def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=(1200, 1920),
+                    stripe_px=4, vertical=True, settle_ms=40, n_avg=1,
+                    out_csv=None, meta=None, require_linear_lut=True):
     """
-    Run the full 1024-pattern calibration loop and return (delta_gray, intensities).
+    Run the calibration loop and return (delta_gray, intensities).
 
     Parameters
     ----------
-    slm         : object with slm.write_pattern(uint16_array) method.
-    measure_fn  : callable() -> float — read the detector (any source: photodiode,
-                  camera ROI sum, power meter, …).
-    settle_ms   : ms to wait after each pattern before reading (default 10).
-    out_csv     : path to write Raw0.csv; None = don't write.
+    slm         : object with slm.write_pattern(uint16 array (rows, cols)).
+                  Optional: slm.lut_name() -> str and slm.temperature() -> float,
+                  which are checked/recorded (meadowlark.MeadowlarkSLM has both).
+    measure_fn  : callable() -> float, reads the detector (photodiode, power meter,
+                  camera ROI sum, …).
+    gray_step   : ΔG step (1 → 1024 points; 4 → 256 points like Meadowlark's examples).
+    settle_ms   : wait after each pattern before reading.  Write_image returns at once
+                  and HDMI shows a new frame at most every 16.7 ms; Meadowlark's MATLAB
+                  example waits 40 ms.  Measure it with measure_settle().
+    n_avg       : readings averaged per point.
+    out_csv     : path for Raw0.csv; None = don't write.
+    meta        : dict of extra metadata for the CSV header (wavelength, power, …).
+    require_linear_lut : refuse to run unless slm.lut_name() contains "linear".
 
     Returns
     -------
-    delta_gray  : int array, shape (1024,), values 0…1023.
-    intensities : float array, shape (1024,).
+    delta_gray  : int array, 0 … gray_ref in steps of gray_step.
+    intensities : float array, same length.
     """
-    delta_grays = np.arange(1024, dtype=int)
-    intensities = np.empty(1024, dtype=float)
+    lut = None
+    if hasattr(slm, "lut_name"):
+        lut = slm.lut_name()
+        if require_linear_lut and "linear" not in lut.lower():
+            raise RuntimeError(
+                f"SLM LUT is {lut!r}, not the linear LUT; the calibration would measure "
+                "the already-corrected response.  Load the linear LUT first "
+                "(MeadowlarkSLM.linear_lut()) or pass require_linear_lut=False."
+            )
+    elif require_linear_lut:
+        warnings.warn("slm has no lut_name(); cannot verify that the linear LUT is loaded")
+
+    header = {
+        "date": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "lut": lut,
+        "gray_ref": gray_ref,
+        "gray_step": gray_step,
+        "stripe_px": stripe_px,
+        "vertical": vertical,
+        "settle_ms": settle_ms,
+        "n_avg": n_avg,
+    }
+    if hasattr(slm, "temperature"):
+        header["temperature_start_C"] = slm.temperature()
+    header.update(meta or {})
+
+    delta_grays = np.arange(0, gray_ref + 1, gray_step, dtype=int)
+    intensities = np.empty(len(delta_grays), dtype=float)
     dt = settle_ms / 1000.0
     for i, dg in enumerate(delta_grays):
-        gray_var = gray_ref - dg
-        pat = calibration_pattern(gray_var, gray_ref=gray_ref,
-                                  shape=shape, period_px=period_px)
+        pat = calibration_pattern(gray_ref - dg, gray_ref=gray_ref, shape=shape,
+                                  stripe_px=stripe_px, vertical=vertical)
         slm.write_pattern(pat)
         time.sleep(dt)
-        intensities[i] = measure_fn()
+        intensities[i] = np.mean([measure_fn() for _ in range(n_avg)])
+
+    if hasattr(slm, "temperature"):
+        header["temperature_end_C"] = slm.temperature()
     if out_csv is not None:
-        _write_csv(out_csv, delta_grays, intensities)
+        write_raw_csv(out_csv, delta_grays, intensities, header)
     return delta_grays, intensities
 
 
-def _write_csv(path, delta_gray, intensities):
+def measure_settle(slm, measure_fn, gray_a=1023, gray_b=0, shape=(1200, 1920),
+                   stripe_px=4, vertical=True, duration_ms=300, pre_ms=500):
+    """
+    Measure the pattern settle time: show grating A, wait pre_ms, switch to grating B
+    and sample measure_fn as fast as it allows for duration_ms.
+
+    Returns (t_ms, intensities): times since write_pattern(B) was called.  The
+    settle time is where the trace reaches its final level; the time resolution is
+    limited by how fast measure_fn is (a power meter may be too slow; prefer a
+    photodiode/scope or a camera with a short exposure).
+    """
+    pat_a = calibration_pattern(gray_a, 1023, shape, stripe_px, vertical)
+    pat_b = calibration_pattern(gray_b, 1023, shape, stripe_px, vertical)
+    slm.write_pattern(pat_a)
+    time.sleep(pre_ms / 1000.0)
+    t, vals = [], []
+    t0 = time.perf_counter()
+    slm.write_pattern(pat_b)
+    while (now := time.perf_counter() - t0) < duration_ms / 1000.0:
+        vals.append(measure_fn())
+        t.append(now * 1000.0)
+    return np.array(t), np.array(vals)
+
+
+def write_raw_csv(path, delta_gray, intensities, header=None):
+    """Write Raw0.csv: '# key: value' metadata lines, then 'delta_gray,intensity' rows."""
     with open(path, "w") as f:
+        for k, v in (header or {}).items():
+            f.write(f"# {k}: {v}\n")
         f.write("# delta_gray,intensity\n")
         for dg, i in zip(delta_gray, intensities):
-            f.write(f"{dg},{i}\n")
+            f.write(f"{int(dg)},{float(i)!r}\n")
+
+
+def read_raw_csv(path):
+    """Read a Raw0.csv (ours or Meadowlark's).  Returns (delta_gray, intensities)."""
+    rows = []
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.replace(",", " ").split()
+            if len(parts) < 2:
+                continue
+            try:
+                rows.append((float(parts[0]), float(parts[1])))
+            except ValueError:
+                continue  # header-like text row
+    if not rows:
+        raise ValueError(f"no numeric data found in {path}")
+    data = np.array(rows)
+    return data[:, 0], data[:, 1]
 
 
 # ---------------------------------------------------------------------------
 # Phase extraction
 # ---------------------------------------------------------------------------
 
-def phase_from_intensity(delta_gray, intensities, order="1st"):
+def _smooth(I, window):
+    if window and window >= 3 and len(I) > window + 2:
+        window = int(window) | 1  # must be odd
+        return savgol_filter(I, window, 2)
+    return I
+
+
+def find_landmarks(intensities, order="1st", prominence=0.2):
     """
-    Convert measured intensities to an unwrapped phase curve ΔΨ(ΔG) in radians.
+    Indices of the π and 2π landmarks in an intensity curve.
+
+    1st order: π = first peak, 2π = first null after it.
+    0th order: π = first null, 2π = first peak after it.
+    prominence is a fraction of the curve's full range.
+    """
+    I = np.asarray(intensities, dtype=float)
+    prom = prominence * (I.max() - I.min())
+    if prom <= 0:
+        raise ValueError("intensity curve is flat")
+    peaks, _ = find_peaks(I, prominence=prom)
+    nulls, _ = find_peaks(-I, prominence=prom)
+    first, second = (peaks, nulls) if order == "1st" else (nulls, peaks)
+    if len(first) == 0:
+        raise ValueError("no π landmark found: the data does not reach ΔΨ = π")
+    i_pi = int(first[0])
+    later = second[second > i_pi]
+    if len(later) == 0:
+        raise ValueError(
+            "no 2π landmark found after the π landmark: the data does not span a "
+            "full 2π cycle (check the stroke at this wavelength / polarization)"
+        )
+    return i_pi, int(later[0])
+
+
+def phase_from_intensity(delta_gray, intensities, order="1st", smooth=9,
+                         prominence=0.2):
+    """
+    Convert measured intensities to the phase curve ΔΨ(ΔG) over the first 2π.
+
+    Each half-cycle (0→π and π→2π) is rescaled between its own minimum and maximum,
+    so a background offset, detector dark level or imperfect contrast does not bias
+    the phase.  The result is forced to be non-decreasing and ends exactly at 2π.
 
     Parameters
     ----------
-    delta_gray  : 1-D array-like, values 0…1023 (ΔG = gray_ref − gray_var).
-    intensities : 1-D array-like, same length, raw detector readings (any scale).
+    delta_gray  : 1-D array, increasing (ΔG = gray_ref − gray_var, 10-bit units).
+    intensities : 1-D array, same length, raw detector readings (any scale/offset).
     order       : '1st' or '0th'.
+    smooth      : Savitzky–Golay window (points) applied before fitting; 0 = off.
+    prominence  : landmark prominence as a fraction of the intensity range.
 
     Returns
     -------
-    phase : ndarray, same length, unwrapped phase in [0, 2π], radians.
-
-    Raises
-    ------
-    ValueError  : if the phase landmark at π cannot be found in the data.
+    dg    : ΔG values up to and including the 2π landmark.
+    phase : ΔΨ at those points, radians, non-decreasing, phase[-1] = 2π.
     """
     if order not in ("1st", "0th"):
         raise ValueError(f"order must be '1st' or '0th', got {order!r}")
@@ -128,89 +264,81 @@ def phase_from_intensity(delta_gray, intensities, order="1st"):
     I = np.asarray(intensities, dtype=float)
     if dg.shape != I.shape or dg.ndim != 1:
         raise ValueError("delta_gray and intensities must be 1-D arrays of equal length")
+    if np.any(np.diff(dg) <= 0):
+        raise ValueError("delta_gray must be strictly increasing")
 
-    # Normalise to [0, 1]
-    I_max = I.max()
-    if I_max == 0:
-        raise ValueError("intensities are all zero")
-    I = I / I_max
+    S = _smooth(I, smooth)
+    i_pi, i_2pi = find_landmarks(S, order, prominence)
 
-    # cos(ΔΨ) from the intensity formula
-    if order == "1st":
-        cos_dpsi = 1.0 - 2.0 * I          # I = sin²(ΔΨ/2)
-    else:
-        cos_dpsi = 2.0 * I - 1.0          # I = cos²(ΔΨ/2)
+    # Guard against noise being taken for landmarks (e.g. data that never reaches π):
+    # each half-cycle must swing far above the point-to-point noise (robust MAD).
+    d = np.diff(I)
+    sigma = 1.4826 * np.median(np.abs(d - np.median(d))) / np.sqrt(2)
+    for name, seg in (("0→π", S[: i_pi + 1]), ("π→2π", S[i_pi: i_2pi + 1])):
+        if seg.max() - seg.min() < 10 * sigma:
+            raise ValueError(
+                f"{name} half-cycle swing ({seg.max() - seg.min():.3g}) is not well above "
+                f"the noise ({sigma:.3g}); the data may not span a full 2π cycle"
+            )
 
-    dpsi_wrapped = np.arccos(np.clip(cos_dpsi, -1.0, 1.0))  # ∈ [0, π]
+    def wrapped(seg):
+        lo, hi = seg.min(), seg.max()
+        if hi <= lo:
+            raise ValueError("flat half-cycle between landmarks")
+        x = np.clip((seg - lo) / (hi - lo), 0.0, 1.0)
+        # 1st order: x = sin²(ΔΨ/2) → cos ΔΨ = 1 − 2x;  0th: x = cos²(ΔΨ/2)
+        c = 1.0 - 2.0 * x if order == "1st" else 2.0 * x - 1.0
+        return np.arccos(c)  # ∈ [0, π]
 
-    # Find the index where ΔΨ = π (the unfolding landmark)
-    if order == "1st":
-        peaks, _ = find_peaks(I, prominence=0.1)
-        if len(peaks) == 0:
-            idx_pi = int(np.argmax(I))
-        else:
-            idx_pi = int(peaks[0])
-    else:
-        # 0th order: find first minimum (I dips to 0 at ΔΨ = π)
-        # Invert and find peaks of −I
-        troughs, _ = find_peaks(-I, prominence=0.1)
-        if len(troughs) == 0:
-            idx_pi = int(np.argmin(I))
-        else:
-            idx_pi = int(troughs[0])
-
-    dg_pi = dg[idx_pi]
-    if idx_pi == 0 or idx_pi == len(dg) - 1:
-        raise ValueError(
-            f"Phase landmark at π found at the edge (ΔG = {dg_pi:.0f}). "
-            "Data may not span a full 2π cycle."
-        )
-
-    # Unwrap: for ΔG ≤ ΔG_π → ΔΨ increases to π; beyond → ΔΨ increases from π to 2π
-    phase = np.where(dg <= dg_pi, dpsi_wrapped, 2 * np.pi - dpsi_wrapped)
-    return phase
+    rising = wrapped(S[: i_pi + 1])                          # 0 → π
+    falling = TWO_PI - wrapped(S[i_pi: i_2pi + 1])[1:]       # π → 2π
+    phase = np.concatenate([rising, falling])
+    phase = np.clip(np.maximum.accumulate(phase), 0.0, TWO_PI)
+    phase[i_pi] = max(phase[i_pi], np.pi)  # landmark is π by definition
+    phase = np.maximum.accumulate(phase)
+    phase[-1] = TWO_PI
+    return dg[: i_2pi + 1], phase
 
 
 # ---------------------------------------------------------------------------
 # LUT construction
 # ---------------------------------------------------------------------------
 
-def build_lut(delta_gray, phase, lut_offset=0, num_waves=1):
+def build_lut(delta_gray, phase, gray_ref=1023):
     """
     Invert the measured phase curve to produce a Meadowlark .lut voltage array.
 
-    For output gray level k (0…1023) the LUT drives the LC to produce phase
-    k/1023 * num_waves * 2π.  The result is a 1024-element uint16 array of
-    12-bit drive voltages (0–4095).
+    For output gray level k (0…1023) the LUT drives the LC so that its phase,
+    relative to the phase at gray 1023, is ΔΨ = 2π·(1023 − k)/1023.  Gray 1023 maps
+    to the reference voltage (4·gray_ref) and gray 0 to the voltage 2π away, so the
+    LUT increases with gray, like the factory LUT (slm8125_at635.lut).
+
+    The voltage is interpolated, not rounded to the 4-step measurement grid:
+    V_k = round(4·(gray_ref − ΔG_k)).
 
     Parameters
     ----------
-    delta_gray : 1-D array, values 0…1023 (ΔG, same as from phase_from_intensity).
-    phase      : 1-D array, unwrapped phase in radians (from phase_from_intensity).
-    lut_offset : integer voltage offset added to every output entry before clamping.
-                 Raising it trades dynamic range for less phase ripple near zero.
-    num_waves  : number of 2π waves covered (default 1).
+    delta_gray, phase : output of phase_from_intensity (phase non-decreasing, 0 → 2π).
+    gray_ref          : reference gray used during the measurement.
+
+    Returns a 1024-element uint16 array of 12-bit drive voltages.
     """
     dg = np.asarray(delta_gray, dtype=float)
     ph = np.asarray(phase, dtype=float)
-    target_max = num_waves * 2 * np.pi
-    if ph.max() < target_max - 1e-6:
-        raise ValueError(
-            f"Phase data only reaches {ph.max():.4f} rad; need {target_max:.4f} rad "
-            f"({num_waves} wave(s))."
-        )
+    if dg.shape != ph.shape or dg.ndim != 1 or len(dg) < 2:
+        raise ValueError("delta_gray and phase must be 1-D arrays of equal length ≥ 2")
+    if np.any(np.diff(ph) < 0):
+        raise ValueError("phase must be non-decreasing (use phase_from_intensity output)")
+    if ph[-1] < TWO_PI - 1e-6:
+        raise ValueError(f"phase only reaches {ph[-1]:.4f} rad; need 2π")
 
-    # For output gray level k we want the LC phase to equal k·2π/1023 (relative
-    # to the minimum phase reached in the calibration data).  The raw LC phase at
-    # drive voltage V, relative to that minimum, is  2π − ΔΨ(1023 − V/4).
-    # Setting equal and solving:   ΔΨ(1023 − V_k/4) = 2π·(1023 − k)/1023.
-    # So interpolate ΔΨ⁻¹ at that target and recover V.
+    # np.interp needs strictly increasing xp: break ties in plateaus by a negligible ramp
+    xp = ph + np.arange(len(ph)) * 1e-12
     k = np.arange(1024, dtype=float)
-    target_dpsi = target_max * (1.0 - k / 1023.0)
-    dg_lookup = np.interp(target_dpsi, ph, dg)
-    gray_var = np.clip(np.round(1023.0 - dg_lookup), 0, 1023).astype(int)
-    voltages = np.clip(4 * gray_var + lut_offset, 0, 4095).astype(np.uint16)
-    return voltages
+    target = TWO_PI * (1.0 - k / 1023.0)
+    dg_k = np.interp(target, xp, dg)
+    voltages = np.clip(np.round(4.0 * (gray_ref - dg_k)), 0, 4095)
+    return voltages.astype(np.uint16)
 
 
 # ---------------------------------------------------------------------------
@@ -253,84 +381,141 @@ def read_lut(path):
 # Self-test
 # ---------------------------------------------------------------------------
 
+def _lc_phase(V):
+    """Synthetic LC response: phase (rad) vs 12-bit drive voltage, decreasing,
+    nonlinear, ~4π total stroke (so the sweep spans almost 2 cycles)."""
+    return 4.5 * np.pi / (1.0 + (np.asarray(V, dtype=float) / 1500.0) ** 2)
+
+
+def _synthetic(order, gray_ref=1023, gray_step=1, background=0.05, scale=3.7,
+               noise=0.003, seed=0):
+    rng = np.random.default_rng(seed)
+    dg = np.arange(0, gray_ref + 1, gray_step)
+    dpsi = _lc_phase(4 * (gray_ref - dg)) - _lc_phase(4 * gray_ref)
+    shape = np.sin(dpsi / 2) ** 2 if order == "1st" else np.cos(dpsi / 2) ** 2
+    I = scale * (background + (1 - background) * shape + noise * rng.standard_normal(len(dg)))
+    return dg, I
+
+
+def _lut_phase_error(voltages, gray_ref=1023):
+    """Phase each LUT entry produces on the synthetic LC, minus the linear target."""
+    k = np.arange(1024)
+    produced = _lc_phase(voltages) - _lc_phase(4 * gray_ref)
+    return produced - TWO_PI * (1 - k / 1023)
+
+
 def _selftest():
     import tempfile, os
 
     # --- calibration_pattern ---
-    pat = calibration_pattern(0, gray_ref=1023, shape=(10, 16), period_px=4)
+    pat = calibration_pattern(0, gray_ref=1023, shape=(10, 16), stripe_px=2)
     assert pat.shape == (10, 16) and pat.dtype == np.uint16
-    # columns 0,1 → ref; 2,3 → var; 4,5 → ref; ...
     for j in range(16):
-        half = 4 // 2
-        expected = 1023 if (j // half) % 2 == 0 else 0
-        assert np.all(pat[:, j] == expected), f"col {j}: expected {expected}, got {pat[0,j]}"
-    # all values must be ref or var
-    assert set(np.unique(pat)).issubset({0, 1023})
+        expected = 1023 if (j // 2) % 2 == 0 else 0
+        assert np.all(pat[:, j] == expected), f"col {j}"
+    hpat = calibration_pattern(5, gray_ref=1000, shape=(12, 6), stripe_px=3, vertical=False)
+    for r in range(12):
+        expected = 1000 if (r // 3) % 2 == 0 else 5
+        assert np.all(hpat[r, :] == expected), f"row {r}"
+    assert np.all(calibration_pattern(1023, shape=(4, 8)) == 1023)
 
-    # pattern with same ref and var
-    flat = calibration_pattern(1023, gray_ref=1023, shape=(4, 8), period_px=4)
-    assert np.all(flat == 1023)
+    # --- realistic data: background, noise, stroke ≈ 4π, both orders ---
+    for order in ("1st", "0th"):
+        dg, I = _synthetic(order)
+        dg_used, ph = phase_from_intensity(dg, I, order=order)
+        assert ph[-1] == TWO_PI and np.all(np.diff(ph) >= 0)
+        # true 2π point of the model
+        true_dpsi = _lc_phase(4 * (1023 - dg)) - _lc_phase(4 * 1023)
+        dg_2pi_true = np.interp(TWO_PI, true_dpsi, dg)
+        assert abs(dg_used[-1] - dg_2pi_true) < 8, \
+            f"{order}: 2π at ΔG={dg_used[-1]}, true {dg_2pi_true:.1f}"
+        v = build_lut(dg_used, ph)
+        assert v.dtype == np.uint16 and np.all(np.diff(v.astype(int)) >= 0)
+        err = _lut_phase_error(v)
+        rms, mx = np.sqrt(np.mean(err ** 2)), np.abs(err).max()
+        assert rms < 0.05 and mx < 0.2, f"{order}: LUT phase error rms {rms:.3f}, max {mx:.3f}"
+        # LUT uses only the voltages inside the first 2π, like the factory LUT
+        assert v[-1] >= 4088 and v[0] > 0
 
-    # --- phase_from_intensity, 1st order ---
-    dg = np.arange(1024)
-    # synthetic: I = sin²(ΔΨ/2) with ΔΨ = 2π·dg/1023 → reaches exactly 2π at dg=1023
-    I1 = np.sin(np.pi * dg / 1023) ** 2
-    ph1 = phase_from_intensity(dg, I1, order="1st")
-    expected_ph = 2 * np.pi * dg / 1023
-    # exclude endpoints where the formula is exact only in continuous limit
-    err1 = np.abs(ph1[1:-1] - expected_ph[1:-1]).max()
-    assert err1 < 0.05, f"1st-order max phase error: {err1:.4f} rad"
+    # --- 256-point sweep (gray_step 4) also works ---
+    dg, I = _synthetic("1st", gray_step=4)
+    err = _lut_phase_error(build_lut(*phase_from_intensity(dg, I, "1st")))
+    assert np.sqrt(np.mean(err ** 2)) < 0.08, "gray_step=4 fit too poor"
 
-    # --- phase_from_intensity, 0th order ---
-    I0 = np.cos(np.pi * dg / 1023) ** 2
-    ph0 = phase_from_intensity(dg, I0, order="0th")
-    err0 = np.abs(ph0[1:-1] - expected_ph[1:-1]).max()
-    assert err0 < 0.05, f"0th-order max phase error: {err0:.4f} rad"
+    # --- noiseless: near-exact ---
+    dg, I = _synthetic("1st", noise=0.0)
+    err = _lut_phase_error(build_lut(*phase_from_intensity(dg, I, "1st", smooth=0)))
+    assert np.abs(err).max() < 0.03, f"noiseless max err {np.abs(err).max():.4f}"
 
-    # bad order raises
+    # --- voltages are not quantised to multiples of 4 ---
+    v = build_lut(*phase_from_intensity(*_synthetic("1st"), order="1st"))
+    assert np.any(v % 4 != 0)
+
+    # --- data that doesn't reach 2π raises ---
+    dg, I = _synthetic("1st")
+    for cut in (60, 250):  # before π, between π and 2π
+        try:
+            phase_from_intensity(dg[:cut], I[:cut], "1st")
+            assert False, f"cut {cut} should have raised"
+        except ValueError:
+            pass
+    for bad in (dict(order="2nd"),):
+        try:
+            phase_from_intensity(dg, I, **bad)
+            assert False
+        except ValueError:
+            pass
     try:
-        phase_from_intensity(dg, I1, order="2nd")
-        assert False, "should have raised"
+        build_lut([0, 1, 2], [0, 1, 2])
+        assert False, "short phase should raise"
+    except ValueError:
+        pass
+    try:
+        build_lut([0, 1, 2], [0, 7, 6.3])
+        assert False, "decreasing phase should raise"
     except ValueError:
         pass
 
-    # --- build_lut ---
-    voltages = build_lut(dg, ph1)
-    assert voltages.shape == (1024,) and voltages.dtype == np.uint16
-    assert 0 <= int(voltages.min()) and int(voltages.max()) <= 4095
-    # Monotonically increasing: gray 0 → low voltage (min LC phase),
-    # gray 1023 → high voltage (max LC phase = 2π above min).  Matches factory LUT.
-    assert int(voltages[0]) < int(voltages[-1]), \
-        f"LUT should be increasing: voltages[0]={voltages[0]}, [-1]={voltages[-1]}"
-    # Monotonic (allow equal values at the saturation ends from rounding)
-    diffs = np.diff(voltages.astype(int))
-    assert diffs.min() >= 0, f"LUT not monotonic; min diff = {diffs.min()}"
+    # --- run_calibration end-to-end with a fake SLM + detector ---
+    class FakeSLM:
+        def __init__(self, lut):
+            self._lut, self.pat = lut, None
+        def lut_name(self):
+            return self._lut
+        def temperature(self):
+            return 29.0
+        def write_pattern(self, p):
+            self.pat = p
 
-    # lut_offset shifts voltages uniformly
-    volt_off = build_lut(dg, ph1, lut_offset=100)
-    # offset entries that aren't clamped at 4095
-    unclamped = voltages < 4096 - 100
-    if unclamped.any():
-        assert np.all(volt_off[unclamped] == np.clip(voltages[unclamped].astype(int) + 100, 0, 4095)), \
-            "lut_offset not applied correctly"
+    slm = FakeSLM("19x12_10bit_linearVoltage.lut")
+    def detector():
+        ref, var = int(slm.pat[0, 0]), int(slm.pat[0, 4])
+        d = _lc_phase(4 * var) - _lc_phase(4 * ref)
+        return 0.1 + np.sin(d / 2) ** 2
 
-    # too-short phase raises
-    try:
-        build_lut(dg[:100], ph1[:100])
-        assert False, "should have raised"
-    except ValueError:
-        pass
+    with tempfile.TemporaryDirectory() as td:
+        csv = os.path.join(td, "Raw0.csv")
+        dg, I = run_calibration(slm, detector, shape=(4, 16), settle_ms=0,
+                                out_csv=csv, meta={"wavelength_nm": 633})
+        dg2, I2 = read_raw_csv(csv)
+        assert np.array_equal(dg2, dg) and np.allclose(I2, I)
+        text = open(csv).read()
+        assert "# lut: 19x12_10bit_linearVoltage.lut" in text and "wavelength_nm: 633" in text
+        err = _lut_phase_error(build_lut(*phase_from_intensity(dg2, I2, "1st")))
+        assert np.abs(err).max() < 0.05, f"end-to-end max err {np.abs(err).max():.4f}"
 
-    # --- write_lut / read_lut roundtrip ---
-    with tempfile.NamedTemporaryFile(suffix=".lut", delete=False, mode="w") as tmp:
-        tmppath = tmp.name
-    try:
-        write_lut(voltages, tmppath)
-        g2, v2 = read_lut(tmppath)
-        assert np.array_equal(g2, np.arange(1024))
-        assert np.array_equal(v2, voltages.astype(int))
-    finally:
-        os.unlink(tmppath)
+        # wrong LUT loaded → refuses
+        try:
+            run_calibration(FakeSLM("slm8125_at635.lut"), detector, shape=(4, 16), settle_ms=0)
+            assert False, "should refuse non-linear LUT"
+        except RuntimeError:
+            pass
+
+        # --- write_lut / read_lut roundtrip ---
+        path = os.path.join(td, "x.lut")
+        write_lut(v, path)
+        g2, v2 = read_lut(path)
+        assert np.array_equal(g2, np.arange(1024)) and np.array_equal(v2, v.astype(int))
 
     print("selftest OK")
 
@@ -342,7 +527,7 @@ def _selftest():
 if __name__ == "__main__":
     import argparse
     import json
-    import sys
+    import pathlib
 
     p = argparse.ArgumentParser(
         description="Meadowlark SLM custom LUT creation (diffractive calibration method)."
@@ -352,16 +537,15 @@ if __name__ == "__main__":
     p.add_argument("csv", nargs="?", help="[fit] path to Raw0.csv (delta_gray, intensity).")
     p.add_argument("--order", choices=["1st", "0th"], default="1st",
                    help="diffraction order used during measurement (default: 1st).")
-    p.add_argument("--offset", type=int, default=0,
-                   help="LUT voltage offset (reduces phase ripple; default 0).")
-    p.add_argument("--waves", type=float, default=1.0,
-                   help="number of 2π phase waves to calibrate (default 1).")
+    p.add_argument("--smooth", type=int, default=9,
+                   help="Savitzky-Golay smoothing window in points; 0 = off (default 9).")
+    p.add_argument("--gray-ref", type=int, default=1023,
+                   help="reference gray used during the measurement (default 1023).")
     p.add_argument("--out", default=None,
-                   help="output .lut path (default: <csv_stem>_lut.lut).")
+                   help="output .lut path (default: <csv_stem>.lut next to the CSV).")
     p.add_argument("--plot", action="store_true",
-                   help="show and save diagnostic plots (requires matplotlib).")
-    p.add_argument("--json", action="store_true",
-                   help="[fit] print summary as JSON.")
+                   help="save (next to the CSV) and show diagnostic plots (needs matplotlib).")
+    p.add_argument("--json", action="store_true", help="[fit] print summary as JSON.")
 
     a = p.parse_intermixed_args()
 
@@ -369,95 +553,59 @@ if __name__ == "__main__":
         _selftest()
         raise SystemExit(0)
 
-    # --- fit ---
     if a.csv is None:
         p.error("fit requires a CSV file argument")
-
-    import pathlib
     csv_path = pathlib.Path(a.csv)
     if not csv_path.exists():
         p.error(f"file not found: {a.csv}")
 
-    # Load CSV; skip comment/blank lines; expect two numeric columns
-    rows_data = []
-    with open(csv_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.replace(",", " ").split()
-            if len(parts) < 2:
-                continue
-            try:
-                rows_data.append((float(parts[0]), float(parts[1])))
-            except ValueError:
-                continue  # skip header-like text rows
-
-    if len(rows_data) == 0:
-        p.error(f"no numeric data found in {a.csv}")
-
-    delta_gray_arr = np.array([r[0] for r in rows_data])
-    intensities_arr = np.array([r[1] for r in rows_data])
-
     try:
-        phase = phase_from_intensity(delta_gray_arr, intensities_arr, order=a.order)
+        dg_all, I_all = read_raw_csv(csv_path)
+        dg_used, phase = phase_from_intensity(dg_all, I_all, order=a.order, smooth=a.smooth)
+        voltages = build_lut(dg_used, phase, gray_ref=a.gray_ref)
     except ValueError as e:
         p.error(str(e))
 
-    try:
-        voltages = build_lut(delta_gray_arr, phase, lut_offset=a.offset,
-                             num_waves=a.waves)
-    except ValueError as e:
-        p.error(str(e))
-
-    out_path = a.out if a.out else csv_path.stem + "_lut.lut"
+    out_path = pathlib.Path(a.out) if a.out else csv_path.with_suffix(".lut")
     write_lut(voltages, out_path)
 
-    # Find π and 2π landmarks for the summary
-    # π is where phase crosses π from below
-    idx_pi = int(np.argmin(np.abs(phase - np.pi)))
-    idx_2pi = int(np.argmin(np.abs(phase - 2 * np.pi)))
+    dg_pi = float(np.interp(np.pi, phase + np.arange(len(phase)) * 1e-12, dg_used))
     summary = {
         "csv": str(csv_path),
         "order": a.order,
-        "lut_offset": a.offset,
-        "num_waves": a.waves,
-        "dg_at_pi": float(delta_gray_arr[idx_pi]),
-        "dg_at_2pi": float(delta_gray_arr[idx_2pi]),
+        "points": len(dg_all),
+        "dg_at_pi": round(dg_pi, 1),
+        "dg_at_2pi": float(dg_used[-1]),
         "voltage_min": int(voltages.min()),
         "voltage_max": int(voltages.max()),
         "out": str(out_path),
     }
-
     if a.json:
         print(json.dumps(summary, indent=2))
     else:
-        col = 22
         for k, v in summary.items():
-            print(f"  {k:<{col}} {v}")
+            print(f"  {k:<14} {v}")
 
     if a.plot:
         import matplotlib.pyplot as plt
         fig, axes = plt.subplots(1, 2, figsize=(11, 4))
         ax = axes[0]
-        I_norm = intensities_arr / intensities_arr.max()
-        ax.plot(delta_gray_arr, I_norm, label=f"I ({a.order} order, normalised)")
-        ax.plot(delta_gray_arr, phase / (2 * np.pi), label="ΔΨ / 2π")
-        ax.axvline(delta_gray_arr[idx_pi], color="gray", ls="--", lw=0.8, label="ΔΨ=π")
-        ax.axvline(delta_gray_arr[idx_2pi], color="gray", ls=":", lw=0.8, label="ΔΨ=2π")
-        ax.set_xlabel("ΔG  (delta gray)")
+        I_norm = (I_all - I_all.min()) / (I_all.max() - I_all.min())
+        ax.plot(dg_all, I_norm, lw=0.8, label=f"I ({a.order} order, normalised)")
+        ax.plot(dg_used, phase / TWO_PI, label="ΔΨ / 2π (used range)")
+        ax.axvline(dg_pi, color="gray", ls="--", lw=0.8, label="ΔΨ = π")
+        ax.axvline(dg_used[-1], color="gray", ls=":", lw=0.8, label="ΔΨ = 2π")
+        ax.set_xlabel("ΔG (delta gray)")
         ax.set_ylabel("normalised")
-        ax.set_title("Intensity & unwrapped phase")
+        ax.set_title("Intensity & phase")
         ax.legend(fontsize=8)
-
         ax2 = axes[1]
         ax2.plot(np.arange(1024), voltages)
         ax2.set_xlabel("output gray level")
         ax2.set_ylabel("drive voltage (0–4095)")
         ax2.set_title("New LUT")
-
         plt.tight_layout()
-        stem = csv_path.stem
-        fig.savefig(stem + "_calibration.png", dpi=150)
+        png = csv_path.with_name(csv_path.stem + "_calibration.png")
+        fig.savefig(png, dpi=150)
+        print(f"plot saved to {png}")
         plt.show()
-        print(f"plot saved to {stem}_calibration.png")
