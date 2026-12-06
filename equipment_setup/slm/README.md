@@ -120,6 +120,11 @@ Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`.
 
 ## Calibration (custom LUT for 633 nm)
 
+The in-repo implementation of this procedure is [`tools/slm_lut`](../../tools/slm_lut).
+It provides the stripe-grating pattern generator, a pluggable measurement loop
+(any detector that exposes a `measure_fn() -> float`), the phase fit, and the
+Meadowlark `.lut` writer.  See its README for the Python API and CLI.
+
 From the user manual §5, "Generating a Custom LUT Calibration":
 
 - **Method:** write a binary stripe grating (**4 px per stripe**). Hold one value at **1023** and step the other **1023 → 0**. Measure the intensity of the **0th or +1st order** with a photodiode or power meter, waiting **10 ms** after each pattern.

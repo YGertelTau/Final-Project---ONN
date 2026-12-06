@@ -1,8 +1,9 @@
 # Top-level dependencies for the optical neural network tools repo.
 # fourier_spatial and source_placement need only the Python standard library.
 # complex_encoding needs numpy.
+# slm_lut needs numpy, scipy and matplotlib.
 # Uncomment as tools are added.
 
 numpy
-# scipy
-# matplotlib
+scipy
+matplotlib
