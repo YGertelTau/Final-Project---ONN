@@ -17,6 +17,11 @@ otherwise ("running scripts is disabled on this system"):
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
+**On the lab PC this is automatic:** the PowerShell profile
+(`Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1`, set up 2026-12-10)
+runs the lines below in every new window, from any folder, and adds `onn` to jump to the
+repo. On another account or PC, run them by hand each time, or copy that profile:
+
 **Every new PowerShell window:**
 
 ```powershell
