@@ -17,8 +17,8 @@ Tested on the lab SLM on 2026-12-06: open/close, LUT load and read-back, linear_
 excluding the primary monitor; the SLM's display name is just 'Display 1'.
 
     from meadowlark import MeadowlarkSLM
-    with MeadowlarkSLM() as slm:              # loads the factory LUT
-        with slm.linear_lut():                # linear LUT, factory LUT restored after
+    with MeadowlarkSLM() as slm:              # loads default_lut() (factory unless $ONN_SLM_LUT)
+        with slm.linear_lut():                # linear LUT, previous LUT restored after
             dg, I = run_calibration(slm, measure_fn, out_csv="Raw0.csv")
 """
 
@@ -34,8 +34,18 @@ FACTORY_LUT = os.path.join(LUT_DIR, "slm8125_at635.lut")
 LINEAR_LUT = os.path.join(LUT_DIR, "19x12_10bit_linearVoltage.lut")
 
 
+def default_lut():
+    """
+    The LUT the tools load when opening the SLM: $ONN_SLM_LUT if set, else the factory
+    LUT.  One setting for every tool, e.g. to try a custom LUT:
+        $env:ONN_SLM_LUT = "C:\\...\\equipment_setup\\slm\\lut\\slm8125_at633.lut"
+    """
+    return os.environ.get("ONN_SLM_LUT") or FACTORY_LUT
+
+
 class MeadowlarkSLM:
-    def __init__(self, display=0, board=0, lut=FACTORY_LUT, sdk_dir=SDK_DIR):
+    def __init__(self, display=0, board=0, lut="default", sdk_dir=SDK_DIR):
+        """lut: path to load on open; "default" = default_lut(); None = leave as is."""
         self.board, self.display = board, display
         os.add_dll_directory(sdk_dir)
         lib = ctypes.CDLL(os.path.join(sdk_dir, "Blink_C_wrapper.dll"))
@@ -60,6 +70,10 @@ class MeadowlarkSLM:
             if lib.GetChannel(board) != 0:
                 raise RuntimeError("controller channel is not 0 (red); RGBA packing assumes red")
             lib.CreateRenderWindow(display)
+            if lut == "default":
+                lut = default_lut()
+                if lut != FACTORY_LUT:
+                    print(f"SLM LUT from ONN_SLM_LUT: {lut}", flush=True)
             if lut is not None:
                 self.load_lut(lut)
         except Exception:
@@ -91,20 +105,28 @@ class MeadowlarkSLM:
         if os.path.basename(loaded).lower() != os.path.basename(path).lower():
             raise RuntimeError(f"Load_lut({path!r}) returned {rc}; controller reports {loaded!r}")
 
-    def linear_lut(self, linear=LINEAR_LUT, restore=FACTORY_LUT):
-        """Context manager: linear LUT inside the block, `restore` afterwards (even on error)."""
+    def using_lut(self, path, restore=None):
+        """
+        Context manager: `path` loaded inside the block; afterwards (even after an error)
+        `restore`, by default the LUT that was loaded before.  Each switch takes ~30 s.
+        """
         slm = self
 
         class _Ctx:
             def __enter__(self):
-                slm.load_lut(linear)
+                self.prev = restore or slm.lut_name()
+                slm.load_lut(path)
                 return slm
 
             def __exit__(self, *exc):
-                slm.load_lut(restore)
+                slm.load_lut(self.prev)
                 return False
 
         return _Ctx()
+
+    def linear_lut(self, linear=LINEAR_LUT, restore=None):
+        """Context manager: linear LUT inside the block, the previous LUT afterwards."""
+        return self.using_lut(linear, restore)
 
     # --- display ----------------------------------------------------------
     def write_pattern(self, gray):

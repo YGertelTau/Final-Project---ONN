@@ -485,6 +485,8 @@ if __name__ == "__main__":
     p.add_argument("--hold", action="store_true",
                    help="centre/show: keep the grating on the SLM until Enter")
     p.add_argument("--hold-file", help="… or until this file exists (for scripted use)")
+    p.add_argument("--lut", default="default",
+                   help="LUT to load on the SLM (default: $ONN_SLM_LUT, else the factory LUT)")
     a = p.parse_args()
 
     if a.mode == "selftest":
@@ -498,7 +500,7 @@ if __name__ == "__main__":
     if a.mode == "show":
         if a.f is None:
             p.error("show needs --f FX FY")
-        with MeadowlarkSLM() as slm:
+        with MeadowlarkSLM(lut=a.lut) as slm:
             slm.write_pattern(blazed(*a.f))
             print(f"showing blazed grating f = ({a.f[0]:+.5f}, {a.f[1]:+.5f})")
             _hold(slm, a.hold_file)
@@ -507,7 +509,7 @@ if __name__ == "__main__":
     from zelux import ZeluxCamera
     if a.mode == "centre" and not os.path.exists(a.calib):
         p.error(f"no calibration file {a.calib}; run scan first")
-    with MeadowlarkSLM() as slm, ZeluxCamera(exposure_us=a.exposure) as cam:
+    with MeadowlarkSLM(lut=a.lut) as slm, ZeluxCamera(exposure_us=a.exposure) as cam:
         try:
             if a.mode == "scan":
                 cal, _ = scan(slm, cam)

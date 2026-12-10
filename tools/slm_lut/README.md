@@ -16,6 +16,10 @@ Three layers:
   SDK that handles the quirks in [`equipment_setup/slm`](../../equipment_setup/slm/README.md).
   Tested on the SLM on 2026-12-06 (SDK, LUT switching and patterns; the optical
   effect hasn't been checked yet).
+- **Camera measurement** (`measure.py`): the Zelux camera as the detector. It finds
+  the orders (the manual's "Load Alignment"), sets the ROI and exposure, runs the
+  sweep, checks power drift, and saves both orders. Used by the `align`, `measure` and
+  `validate` commands.
 
 ## Optical setup (manual §5)
 
@@ -47,29 +51,103 @@ The manual also says to match the grating frequency to the holograms used in the
 
 Both give the same phase information.
 
-## End-to-end workflow
+## End-to-end workflow (camera as detector)
 
-1. **Align the detector** to the 1st- or 0th-order spot (see above).
-2. **Measure the settle time** once with `measure_settle(slm, measure_fn)` (needs a
-   detector faster than the LC; a photodiode or a short-exposure camera). Until then
-   use the default 40 ms from Meadowlark's MATLAB example. The manual recommends 10 ms,
-   but that is shorter than one 60 Hz HDMI frame (16.7 ms).
-3. **Run the measurement** with the linear LUT loaded:
-   ```python
-   from meadowlark import MeadowlarkSLM
-   from slm_lut import run_calibration
-   with MeadowlarkSLM() as slm, slm.linear_lut():   # factory LUT restored afterwards
-       run_calibration(slm, measure_fn, out_csv="Raw0.csv",
-                       meta={"wavelength_nm": 633, "aoi_deg": 5})
-   ```
-   `run_calibration` refuses to run unless `slm.lut_name()` contains "linear", and
-   records the LUT, temperature, timing and stripe settings in the CSV header.
-4. **Fit the LUT**: `python slm_lut.py fit Raw0.csv --order 1st --out slm8125_at633.lut --plot`.
-5. **Install the new LUT** (`Load_lut` or `Preferences.ini`) and check it with
-   `GetLUTFileName`.
-6. **Validate**: rerun `run_calibration(..., require_linear_lut=False)` with the new
-   LUT loaded; ΔΨ(ΔG) should come out linear. Also display a phase ramp and inspect
-   the far-field spot.
+What the manual (§5) asks for, and which command does it:
+
+| Manual §5 | Here |
+|---|---|
+| Load Alignment: put the detector on the 1st order | `align` |
+| Linear LUT, stripe sweep 1023 → 0, read the detector, save `Raw0.csv` | `measure` |
+| DiffractiveLUT post-processing → `.lut` | `measure` fits automatically; `fit` to refit |
+| Validate LUT (Figure 26: linear 0–2π) | `validate` |
+| Use the LUT | `$env:ONN_SLM_LUT` or `--lut` (see below) |
+
+**Before you start:**
+- An **ND filter** in front of the camera (OD ≈ 2–3); otherwise `measure` stops with
+  "add an ND filter".
+- Laser on and warmed up; Blink and ThorCam closed; working at the PC, not over Remote
+  Desktop.
+- The 0th order and the +1 order of the stripe grating on the sensor. With 4 px
+  stripes and today's optics the +1 order is ~650 px from the 0th order (5,200 camera
+  px per cycle/px × 1/8).
+- Calibrate in the experiment's geometry (angle of incidence, power), as the manual
+  recommends.
+
+```powershell
+python tools\slm_lut\slm_lut.py align            # optional: where are the orders, which exposure
+python tools\slm_lut\slm_lut.py measure          # ~5 min: 2 LUT loads + 1024 patterns
+python tools\slm_lut\slm_lut.py validate scratch\slm_lut\<date-time>\Raw0.lut   # ~5 min
+```
+
+**What each command does:**
+1. **`align`** shows a flat SLM, then stripe gratings, and reports:
+   - the 0th order: the brightest spot on the flat frame
+   - the +1 order: the light a grating adds, at least 100 px away from the 0th order
+   - an exposure that keeps both unsaturated.
+
+   If the beam_steer calibration exists, the +1 order must be within 80 px of
+   where it predicts, and a warning appears above 30 px. `--hold` keeps the grating up
+   for adjusting an iris or the ND filter.
+2. **`measure`**:
+   - Loads the linear LUT and repeats the alignment (the order positions don't depend
+     on the LUT; the brightness does).
+   - Sets a camera ROI around both orders.
+   - Runs a coarse sweep (step 32) to find each order's brightest pattern, and sets the
+     exposure so the brightest pixel is at half of full scale. It sets it for both
+     orders, because the 0th order at ΔG = 0 is ~2.5× brighter than the +1 order's
+     maximum.
+   - Sweeps all 1024 patterns, about 2 min.
+   - Measures the reference patterns before and after the sweep, and warns if the power
+     drifted by more than 5 %.
+   - Restores the previous LUT.
+   - Fits both orders and writes the results to `scratch\slm_lut\<date-time>\`:
+
+     | File | Contents |
+     |---|---|
+     | `Raw0.csv`, `Raw0_0th.csv` | raw +1 / 0th order data with a metadata header |
+     | `Raw0.lut`, `Raw0_0th.lut` | the fitted LUTs |
+     | `sweep.png` | both curves with the fitted π / 2π marks |
+     | `alignment.json` | positions, exposure, ROI |
+
+   The **two orders are a cross-check**: they come from the same frames, so their π and
+   2π landmarks should agree within a few gray levels. If they don't, look at
+   `sweep.png` for stray light in one of the windows.
+3. **`validate LUT`** loads that LUT, repeats the sweep and checks that the phase is
+   linear, ΔΨ = 2π·ΔG/1023 (manual Figure 26). It reports:
+   - the RMS and maximum phase error
+   - where π lands (ideal ΔG = 511.5)
+   - the 2π null residual: the manual notes that fringing between pixels keeps this
+     null above the 0 null.
+
+   **PASS:** 1st order RMS ≤ 0.1 rad and π within 20 gray levels. Saves `validation.png`.
+   It restores the previous LUT afterwards.
+4. **Use it**:
+   - Copy the validated LUT to `equipment_setup\slm\lut\slm8125_at633.lut` and commit
+     it, with its CSVs and plots in `results\`.
+   - Then select it per window with
+     `$env:ONN_SLM_LUT = "C:\Users\molab\Final-Project---ONN\equipment_setup\slm\lut\slm8125_at633.lut"`.
+     Every tool that opens the SLM, `MeadowlarkSLM()`, then loads it and says so.
+     Alternatively, `beam_steer ... --lut PATH` selects it for one command.
+   - Making it the permanent default, in `meadowlark.FACTORY_LUT`, Blink's
+     `Preferences.ini` or with `Store_lut`, is a separate decision.
+
+Timing: each LUT load takes ~30 s, a frame with ROI ~60 ms, so `measure` and `validate`
+take about 5 min each. **Settle time:** 40 ms default (Meadowlark's MATLAB example);
+check it by repeating `measure --settle-ms 100` once. The curves should be identical.
+
+### From Python
+
+```python
+from meadowlark import MeadowlarkSLM
+from zelux import ZeluxCamera
+import measure
+with MeadowlarkSLM() as slm, ZeluxCamera() as cam, slm.linear_lut():
+    res = measure.measure_sweep(slm, cam, {"wavelength_nm": 633})
+# res["dg"], res["I1"], res["I0"], res["paths"], res["header"]
+```
+
+Any other detector still works with `run_calibration(slm, measure_fn, ...)` directly.
 
 ## Algorithm
 
@@ -99,7 +177,8 @@ gray (gray 1023 → reference voltage 4092), like the factory LUT.
 
 ```python
 from slm_lut import (calibration_pattern, run_calibration, measure_settle,
-                     read_raw_csv, phase_from_intensity, build_lut, write_lut, read_lut)
+                     read_raw_csv, phase_from_intensity, build_lut, write_lut, read_lut,
+                     fit_lut, validate_linearity)
 
 frame = calibration_pattern(gray_var=512, stripe_px=4, vertical=True)  # uint16 (1200, 1920)
 
@@ -119,20 +198,29 @@ Meadowlark's examples.
 ## CLI
 
 ```bash
-python slm_lut.py fit Raw0.csv --order 1st --out slm8125_at633.lut --plot
+python slm_lut.py align   [--hold]                       # SLM + camera
+python slm_lut.py measure [--settle-ms 40] [--gray-step 1] [--stripe-px 4] [--horizontal]
+                          [--target 0.5] [--exposure 40] [--no-roi] [--out-dir DIR]
+python slm_lut.py validate LUT [same options]
+python slm_lut.py fit Raw0.csv --order 1st [--compare Raw0_0th.csv] [--out X.lut] [--plot]
 python slm_lut.py fit Raw0.csv --order 0th --smooth 0      # no smoothing
-python slm_lut.py selftest
+python slm_lut.py selftest                                 # no hardware
 ```
 
-Without `--out`, the LUT is written next to the CSV as `<stem>.lut`; `--plot` saves
-`<stem>_calibration.png` there too.
+- **`fit`** writes the LUT next to the CSV as `<stem>.lut` unless `--out` is given;
+  `--plot` saves `<stem>_calibration.png` there too.
+- **`--compare`** fits a second CSV with the other order and reports `landmark_diff`.
+- **`--steering PATH`** chooses the beam_steer calibration used to check the +1
+  position; `--steering ""` turns the check off.
+- **Exit codes:** `validate` returns 0 (pass), 2 (fail) or 1 (error).
 
-| Field | Meaning |
+| Field (fit) | Meaning |
 |-------|---------|
 | `points` | number of data rows in the CSV |
 | `dg_at_pi` / `dg_at_2pi` | ΔG where the phase reaches π / 2π |
 | `voltage_min/max` | range of drive voltages in the new LUT |
 | `out` | path of the written .lut file |
+| `landmark_diff` | with `--compare`: largest π/2π difference between the two orders |
 
 ## Raw0.csv format
 
@@ -154,10 +242,21 @@ Without `--out`, the LUT is written next to the CSV as `<stem>.lut`; `--plot` sa
 ## Self-test
 
 `selftest` uses a synthetic LC response with a ~4π stroke, background, noise and a
-nonlinear phase curve, for both orders. It checks that the LUT reproduces a linear
-phase (RMS < 0.05 rad). It also checks a 256-point sweep, that data short of π or 2π
-is rejected, the full `run_calibration` loop with a fake SLM (including the refusal
-when the linear LUT isn't loaded), and the `.lut` round trip.
+nonlinear phase curve, for both orders. It checks:
+- **The fit:** the LUT reproduces a linear phase (RMS < 0.05 rad), also from a
+  256-point sweep, and data short of π or 2π is rejected.
+- **The loop:** the full `run_calibration` loop with a fake SLM, including the refusal
+  when the linear LUT isn't loaded, and the `.lut` round trip.
+- **Validation:** `validate_linearity` passes a correct LUT and fails the raw linear LUT
+  and a LUT that only reaches 1.5π.
+
+It then runs `measure.py`'s test against a simulated SLM with LUT state and a simulated
+camera, with 0th, ±1 and stray spots. That test checks:
+- The orders are found, the exposure is set, and the ROI is reset afterwards.
+- Both orders give the same landmarks, and their LUTs linearise the LC.
+- A sweep under the new LUT validates, and one under the linear LUT doesn't.
+- The steering prediction is used.
+- Clear errors appear for too much light ("ND filter") and for no light.
 
 ## LUT offset (less phase ripple, slower)
 
@@ -172,8 +271,11 @@ Keep more than one wave of modulation in the shifted range.
 - One wave only (DiffractiveLUT's "Num Waves" 1.5/2 is not implemented).
 - Global LUT only (no regional 8×8 LUT; the manual says it gains ~1 %).
 - `meadowlark.py`: each LUT load takes **~29 s** (opening the SDK ~7 s), so give
-  scripts generous time limits. A script killed during `linear_lut()` can leave the
-  controller on the linear LUT; reopening `MeadowlarkSLM()` restores the factory LUT.
+  scripts generous time limits. `linear_lut()` / `using_lut(path)` restore the LUT that
+  was loaded before. A script killed inside them can leave the controller on the other
+  LUT; reopening `MeadowlarkSLM()` loads the default again.
+- `measure` uses one ±1 order only (the other is off the sensor here), and only the
+  red Bayer sites (red laser).
 - `Load_lut` is verified by reading back `GetLUTFileName`, because its return
   convention isn't documented. Whether that name reflects the controller's actual
   state (rather than the SDK's own record) hasn't been checked optically.

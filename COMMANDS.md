@@ -115,10 +115,41 @@ red laser reaches.
 
 ## slm_lut: custom LUT calibration
 
+Needs an **ND filter** in front of the camera, and the 0th and +1 orders of the stripe
+grating on the sensor. Every step switches LUTs (~30 s each) and puts the previous LUT
+back afterwards.
+
 ```powershell
+python tools\slm_lut\slm_lut.py align                # where are the 0th / +1 orders, which exposure
+python tools\slm_lut\slm_lut.py align --hold         # ... and keep the grating up (Enter releases)
+python tools\slm_lut\slm_lut.py measure              # ~5 min: sweep under the linear LUT, fit both orders
+python tools\slm_lut\slm_lut.py validate scratch\slm_lut\<date-time>\Raw0.lut   # ~5 min: is it linear?
+```
+
+- **`measure`** prints the folder it wrote: `Raw0.csv` / `Raw0_0th.csv` (raw), `Raw0.lut`
+  (the new LUT, from the +1 order), `sweep.png`. Look at the plot, and check that it
+  reports "landmarks ... agree".
+- **`validate`** prints PASS/FAIL and saves `validation.png`.
+- **Options:**
+  - `--settle-ms 100`: check that the settle time is long enough
+  - `--horizontal`: stripes the other way, if the +1 order is off the sensor
+  - `--target 0.4`: more exposure margin
+  - `--steering ""`: don't check the +1 position against the beam_steer calibration.
+
+Use a LUT in the tools (until it's made the default):
+
+```powershell
+$env:ONN_SLM_LUT = "C:\Users\molab\Final-Project---ONN\equipment_setup\slm\lut\slm8125_at633.lut"
+python tools\beam_steer\beam_steer.py centre --calib scratch\beam_steer\steering_calibration.json --hold
+Remove-Item Env:ONN_SLM_LUT                         # back to the factory LUT
+python tools\beam_steer\beam_steer.py show --f -0.0602 0.0454 --lut <path> --hold   # one command only
+```
+
+Refit or compare without hardware:
+
+```powershell
+python tools\slm_lut\slm_lut.py fit scratch\slm_lut\<date-time>\Raw0.csv --order 1st --compare scratch\slm_lut\<date-time>\Raw0_0th.csv --plot
 python tools\slm_lut\slm_lut.py selftest
-python tools\slm_lut\slm_lut.py fit scratch\Raw0.csv --order 1st --out scratch\slm8125_at633.lut --plot
-python tools\slm_lut\slm_lut.py fit scratch\Raw0.csv --order 0th --smooth 0
 ```
 
 Check which LUT the SLM has loaded (prints the LUT path, temperature; takes ~1 min):
@@ -127,31 +158,10 @@ Check which LUT the SLM has loaded (prints the LUT path, temperature; takes ~1 m
 @'
 import sys; sys.path.insert(0, "tools/slm_lut")
 from meadowlark import MeadowlarkSLM
-with MeadowlarkSLM() as slm:        # loads the factory LUT on open
+with MeadowlarkSLM() as slm:        # loads the default LUT on open
     print(slm.lut_name(), slm.temperature())
 '@ | python -
 ```
-
-Measure a calibration (`Raw0.csv`) with the camera as the detector. Needs an ND filter,
-and the 1st-order spot position (x, y) from a stripe grating, e.g. via the frame grab above:
-
-```powershell
-@'
-import sys; sys.path.insert(0, "tools/slm_lut"); sys.path.insert(0, "tools/zelux")
-from meadowlark import MeadowlarkSLM
-from zelux import ZeluxCamera
-from spots import spot_meter
-from slm_lut import run_calibration
-X, Y = 720, 540                                   # 1st-order spot on the camera, pixels
-with MeadowlarkSLM() as slm, slm.linear_lut(), ZeluxCamera(exposure_us=40) as cam:
-    meter = spot_meter(cam, X, Y, half=10)        # raises if the spot saturates
-    run_calibration(slm, meter, out_csv="scratch/Raw0.csv",
-                    meta={"wavelength_nm": 633, **cam.info()})
-'@ | python -
-```
-
-`linear_lut()` loads the linear LUT for the measurement and restores the factory LUT
-afterwards, even after an error. Each LUT switch takes ~30 s.
 
 ## beam_steer: steer the 1st order onto the camera
 

@@ -341,6 +341,88 @@ def build_lut(delta_gray, phase, gray_ref=1023):
     return voltages.astype(np.uint16)
 
 
+def fit_lut(delta_gray, intensities, order="1st", smooth=9, gray_ref=1023):
+    """
+    phase_from_intensity + build_lut in one call.  Returns a dict: dg, phase, voltages,
+    dg_at_pi, dg_at_2pi (the landmarks: compare them between the 0th- and 1st-order
+    fits of one sweep; voltages are a poor comparison, because where the LC response
+    is flat, large voltage differences mean almost no phase difference).
+    """
+    dg_used, phase = phase_from_intensity(delta_gray, intensities, order=order, smooth=smooth)
+    volts = build_lut(dg_used, phase, gray_ref=gray_ref)
+    dg_pi = float(np.interp(np.pi, phase + np.arange(len(phase)) * 1e-12, dg_used))
+    return dict(dg=dg_used, phase=phase, voltages=volts, dg_at_pi=dg_pi,
+                dg_at_2pi=float(dg_used[-1]))
+
+
+# ---------------------------------------------------------------------------
+# Validation (manual p. 43, Figure 26)
+# ---------------------------------------------------------------------------
+
+def validate_linearity(delta_gray, intensities, order="1st", smooth=9, max_rms_rad=0.1,
+                       max_pi_shift=20):
+    """
+    Check a sweep measured WITH a calibrated LUT loaded (run_calibration(...,
+    require_linear_lut=False)): the phase should then rise linearly, ΔΨ = 2π·ΔG/1023,
+    giving one wave over the sweep (1st order: null, peak at ΔG ≈ 511.5, null).
+
+    Each half-cycle is normalised by its own min/max, the same convention the fit uses,
+    so a 2π null that isn't fully dark (inter-pixel fringing, as the manual notes) is
+    not counted as a phase error; `contrast_2pi` reports it separately.
+
+    Returns a dict: dg, phase (measured), expected, error (rad), rms_rad, max_abs_rad,
+    dg_at_pi, contrast_2pi (intensity at the 2π end relative to the peak, after
+    subtracting the 0 null), passed (rms ≤ max_rms_rad and π within max_pi_shift gray
+    levels of 511.5).
+    """
+    if order not in ("1st", "0th"):
+        raise ValueError(f"order must be '1st' or '0th', got {order!r}")
+    dg = np.asarray(delta_gray, dtype=float)
+    I = np.asarray(intensities, dtype=float)
+    if dg.shape != I.shape or dg.ndim != 1 or len(dg) < 16:
+        raise ValueError("need 1-D delta_gray and intensities of equal length (≥ 16)")
+    S = _smooth(I, smooth)
+    sig = S if order == "1st" else -S
+    i_pi = int(np.argmax(sig))                       # one wave → a single extremum
+    if i_pi in (0, len(S) - 1):
+        raise ValueError("no interior π landmark: the sweep is not one wave")
+    # The top of sin² is flat, so noise moves the argmax by ~±15 gray levels: locate
+    # the landmark with a least-squares parabola through the whole top (contiguous
+    # points within 15 % of the swing from the extremum), then split there.
+    lo = min(sig[0], sig[-1])
+    top = sig >= sig[i_pi] - 0.15 * (sig[i_pi] - lo)
+    a = b = i_pi
+    while a > 0 and top[a - 1]:
+        a -= 1
+    while b < len(sig) - 1 and top[b + 1]:
+        b += 1
+    dg_pi = float(dg[i_pi])
+    if b - a >= 4:
+        c2, c1, _ = np.polyfit(dg[a: b + 1] - dg[i_pi], sig[a: b + 1], 2)
+        if c2 < 0:
+            dg_pi = float(np.clip(dg[i_pi] - c1 / (2 * c2), dg[a], dg[b]))
+    i_pi = int(np.argmin(np.abs(dg - dg_pi)))
+    if i_pi in (0, len(S) - 1):
+        raise ValueError("no interior π landmark: the sweep is not one wave")
+
+    def half(seg):
+        lo, hi = seg.min(), seg.max()
+        x = np.clip((seg - lo) / max(hi - lo, 1e-12), 0.0, 1.0)
+        c = 1.0 - 2.0 * x if order == "1st" else 2.0 * x - 1.0
+        return np.arccos(c)
+
+    phase = np.concatenate([half(S[: i_pi + 1]), TWO_PI - half(S[i_pi:])[1:]])
+    expected = TWO_PI * dg / 1023.0
+    err = phase - expected
+    rms, mx = float(np.sqrt(np.mean(err ** 2))), float(np.abs(err).max())
+    # how far the 2π end falls short of returning to the ΔΨ = 0 level, as a fraction
+    # of the 0 → π swing (0 = perfect; 1st order: residual light in the 2π null)
+    contrast_2pi = float((sig[-1] - sig[0]) / (sig[i_pi] - sig[0]))
+    return dict(dg=dg, phase=phase, expected=expected, error=err, rms_rad=rms,
+                max_abs_rad=mx, dg_at_pi=dg_pi, contrast_2pi=contrast_2pi,
+                passed=bool(rms <= max_rms_rad and abs(dg_pi - 511.5) <= max_pi_shift))
+
+
 # ---------------------------------------------------------------------------
 # LUT file I/O
 # ---------------------------------------------------------------------------
@@ -517,6 +599,29 @@ def _selftest():
         g2, v2 = read_lut(path)
         assert np.array_equal(g2, np.arange(1024)) and np.array_equal(v2, v.astype(int))
 
+    # --- validate_linearity: a fitted LUT passes, wrong LUTs fail ---
+    def sweep_with_lut(volts, order, noise=0.003, seed=1):
+        rng = np.random.default_rng(seed)
+        dg = np.arange(1024)
+        dpsi = _lc_phase(volts[1023 - dg]) - _lc_phase(volts[1023])
+        shape = np.sin(dpsi / 2) ** 2 if order == "1st" else np.cos(dpsi / 2) ** 2
+        return dg, 3.0 * (0.05 + 0.95 * shape + noise * rng.standard_normal(1024))
+
+    for order in ("1st", "0th"):
+        good = build_lut(*phase_from_intensity(*_synthetic(order), order=order))
+        r = validate_linearity(*sweep_with_lut(good, order), order=order)
+        assert r["passed"] and r["rms_rad"] < 0.06, (order, r["rms_rad"], r["dg_at_pi"])
+        assert abs(r["dg_at_pi"] - 511.5) < 8 and abs(r["contrast_2pi"]) < 0.05, r["dg_at_pi"]
+        linear = 4 * np.arange(1024)                 # raw LC: ~2 waves → must fail
+        try:
+            assert not validate_linearity(*sweep_with_lut(linear, order), order=order)["passed"]
+        except ValueError:
+            pass
+        # a LUT that gives only 1.5π instead of 2π (e.g. fitted on the wrong landmark)
+        dg_u, ph_u = phase_from_intensity(*_synthetic(order), order=order)
+        short = build_lut(dg_u, np.minimum(ph_u * 4 / 3, TWO_PI))
+        assert not validate_linearity(*sweep_with_lut(short, order), order=order)["passed"]
+
     print("selftest OK")
 
 
@@ -524,67 +629,219 @@ def _selftest():
 # CLI
 # ---------------------------------------------------------------------------
 
-if __name__ == "__main__":
+def _cli():
     import argparse
     import json
+    import os
     import pathlib
+    import sys
 
     p = argparse.ArgumentParser(
-        description="Meadowlark SLM custom LUT creation (diffractive calibration method)."
-    )
-    p.add_argument("mode", choices=["fit", "selftest"],
-                   help="'fit' processes a Raw0.csv into a .lut file; 'selftest' runs unit tests.")
-    p.add_argument("csv", nargs="?", help="[fit] path to Raw0.csv (delta_gray, intensity).")
-    p.add_argument("--order", choices=["1st", "0th"], default="1st",
-                   help="diffraction order used during measurement (default: 1st).")
-    p.add_argument("--smooth", type=int, default=9,
-                   help="Savitzky-Golay smoothing window in points; 0 = off (default 9).")
-    p.add_argument("--gray-ref", type=int, default=1023,
-                   help="reference gray used during the measurement (default 1023).")
-    p.add_argument("--out", default=None,
-                   help="output .lut path (default: <csv_stem>.lut next to the CSV).")
-    p.add_argument("--plot", action="store_true",
-                   help="save (next to the CSV) and show diagnostic plots (needs matplotlib).")
-    p.add_argument("--json", action="store_true", help="[fit] print summary as JSON.")
+        description="Meadowlark SLM custom LUT (diffractive method, manual §5): "
+                    "align → measure → fit → validate.")
+    p.add_argument("mode", choices=["align", "measure", "fit", "validate", "selftest"],
+                   help="align: find the orders on the camera; measure: sweep under the "
+                        "linear LUT and fit; fit: Raw0.csv → .lut; validate: sweep under "
+                        "a LUT and check it is linear; selftest: no hardware.")
+    p.add_argument("path", nargs="?",
+                   help="fit: Raw0.csv; validate: the .lut file to check")
+    g = p.add_argument_group("fit")
+    g.add_argument("--order", choices=["1st", "0th"], default="1st",
+                   help="order the CSV was measured on (default 1st)")
+    g.add_argument("--smooth", type=int, default=9,
+                   help="Savitzky-Golay window in points; 0 = off (default 9)")
+    g.add_argument("--out", default=None, help="output .lut (default: <csv stem>.lut)")
+    g.add_argument("--compare", metavar="CSV",
+                   help="second CSV of the same sweep, other order (Raw0_0th.csv): "
+                        "report how far apart the two fits put π and 2π")
+    g.add_argument("--plot", action="store_true", help="save and show diagnostic plots")
+    g.add_argument("--json", action="store_true", help="print the summary as JSON")
+    h = p.add_argument_group("align / measure / validate (SLM + camera)")
+    h.add_argument("--gray-ref", type=int, default=1023, help="reference gray (default 1023)")
+    h.add_argument("--stripe-px", type=int, default=4, help="pixels per stripe (default 4)")
+    h.add_argument("--horizontal", action="store_true",
+                   help="horizontal stripes (orders move in y) instead of vertical")
+    h.add_argument("--gray-step", type=int, default=1, help="ΔG step (default 1: 1024 points)")
+    h.add_argument("--settle-ms", type=float, default=40, help="wait per pattern (default 40)")
+    h.add_argument("--exposure", type=float, default=40, help="starting exposure, µs")
+    h.add_argument("--target", type=float, default=0.5,
+                   help="brightest pixel as a fraction of full scale (default 0.5)")
+    h.add_argument("--wavelength-nm", type=float, default=633)
+    h.add_argument("--no-roi", action="store_true", help="full camera frames (slower)")
+    h.add_argument("--steering", default=None,
+                   help="beam_steer calibration used to check the 1st order's position "
+                        "(default scratch/beam_steer/steering_calibration.json if present)")
+    h.add_argument("--out-dir", help="measure/validate: folder for the results "
+                                     "(default scratch/slm_lut/<date-time>[_validate])")
+    h.add_argument("--hold", action="store_true",
+                   help="align: keep the alignment grating on the SLM until Enter")
 
     a = p.parse_intermixed_args()
 
     if a.mode == "selftest":
         _selftest()
-        raise SystemExit(0)
+        here = os.path.dirname(os.path.abspath(__file__))
+        sys.path.insert(0, here)
+        import measure
+        measure._selftest()
+        return 0
 
-    if a.csv is None:
+    if a.mode == "fit":
+        return _cli_fit(p, a, json, pathlib)
+
+    # --- hardware modes ---------------------------------------------------
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, here)
+    import measure as M
+    from meadowlark import MeadowlarkSLM
+    from zelux import ZeluxCamera
+
+    cfg = dict(gray_ref=a.gray_ref, stripe_px=a.stripe_px, vertical=not a.horizontal,
+               gray_step=a.gray_step, settle_ms=a.settle_ms, exposure_us=a.exposure,
+               target=a.target, wavelength_nm=a.wavelength_nm, use_roi=not a.no_roi)
+    if a.steering is not None:
+        cfg["steering"] = a.steering
+    cfg = {**M.DEFAULTS, **cfg}
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+
+    if a.mode == "validate":
+        if not a.path or not os.path.isfile(a.path):
+            p.error("validate needs the .lut file to check")
+        lut_path = os.path.abspath(a.path)
+        read_lut(lut_path)                                  # fail early on a bad file
+        out_dir = a.out_dir or os.path.join(M.OUT_ROOT, f"{stamp}_validate_"
+                                            f"{pathlib.Path(lut_path).stem}")
+
+    print("opening the SLM (loads a LUT, ~30 s) and the camera ...", flush=True)
+    try:
+        with MeadowlarkSLM() as slm, ZeluxCamera(exposure_us=a.exposure) as cam:
+            if a.mode == "align":
+                loc = M.locate_orders(slm, cam, cfg)
+                M.set_exposure(slm, cam, loc, (0, 0), cfg)
+                loc.update(exposure_us=float(cam.exposure_us), lut=slm.lut_name(),
+                           date=time.strftime("%Y-%m-%d %H:%M:%S"))
+                os.makedirs(M.OUT_ROOT, exist_ok=True)
+                path = os.path.join(M.OUT_ROOT, "alignment.json")
+                with open(path, "w") as f:
+                    json.dump(loc, f, indent=2)
+                print(f"saved {path}")
+                if a.hold:
+                    from beam_steer import _hold
+                    cam.close()
+                    slm.write_pattern(M._pattern(slm, loc["gray_bright_1st"], cfg))
+                    print(f"showing the stripe grating (variable gray "
+                          f"{loc['gray_bright_1st']}, brightest +1 order)")
+                    _hold(slm, None)
+                return 0
+            if a.mode == "measure":
+                print("loading the linear LUT (~30 s) ...", flush=True)
+                with slm.linear_lut():
+                    res = M.measure_sweep(slm, cam, cfg, out_dir=a.out_dir or
+                                          os.path.join(M.OUT_ROOT, stamp))
+                    print("restoring the previous LUT (~30 s) ...", flush=True)
+            else:
+                print(f"loading {lut_path} (~30 s) ...", flush=True)
+                with slm.using_lut(lut_path):
+                    res = M.measure_sweep(slm, cam, cfg, out_dir=out_dir,
+                                          require_linear_lut=False)
+                    print("restoring the previous LUT (~30 s) ...", flush=True)
+    except (RuntimeError, ValueError, FileNotFoundError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+    out_dir = res["out_dir"]
+    if a.mode == "measure":
+        fits, lines = {}, []
+        for order, key in (("1st", "csv_1st"), ("0th", "csv_0th")):
+            try:
+                fits[order] = fit_lut(res["dg"], res["I1"] if order == "1st" else res["I0"],
+                                      order=order)
+            except ValueError as e:
+                lines.append(f"  {order} order: fit failed: {e}")
+                continue
+            lut_out = os.path.join(out_dir, "Raw0.lut" if order == "1st" else "Raw0_0th.lut")
+            write_lut(fits[order]["voltages"], lut_out)
+            f = fits[order]
+            lines.append(f"  {order} order: π at ΔG {f['dg_at_pi']:.0f}, 2π at "
+                         f"{f['dg_at_2pi']:.0f}, voltages {f['voltages'].min()}-"
+                         f"{f['voltages'].max()} -> {lut_out}")
+        print("\n".join(lines))
+        if len(fits) == 2:
+            d = max(abs(fits["1st"][k] - fits["0th"][k]) for k in ("dg_at_pi", "dg_at_2pi"))
+            ok = "agree" if d <= 8 else "DISAGREE: check the plot for stray light"
+            print(f"  0th vs 1st order landmarks differ by up to {d:.0f} gray levels ({ok})")
+        png = os.path.join(out_dir, "sweep.png")
+        M.plot_sweep(res["dg"], res["I1"], res["I0"], png, f"linear LUT sweep {stamp}",
+                     {o: (f["dg_at_pi"], f["dg_at_2pi"]) for o, f in fits.items()})
+        print(f"plot: {png}")
+        if "1st" in fits:
+            print("next, check the new LUT:\n  python tools\\slm_lut\\slm_lut.py validate "
+                  f"{os.path.relpath(os.path.join(out_dir, 'Raw0.lut'))}")
+        return 0 if "1st" in fits else 1
+
+    # validate
+    results = {}
+    for order, I in (("1st", res["I1"]), ("0th", res["I0"])):
+        try:
+            results[order] = validate_linearity(res["dg"], I, order=order)
+        except ValueError as e:
+            print(f"  {order} order: {e}")
+    for order, r in results.items():
+        print(f"  {order} order: phase error rms {r['rms_rad']:.3f} rad (max "
+              f"{r['max_abs_rad']:.2f}), π at ΔG {r['dg_at_pi']:.1f} (ideal 511.5), "
+              f"2π null residual {100 * r['contrast_2pi']:.1f} % -> "
+              f"{'PASS' if r['passed'] else 'FAIL'}")
+    if results:
+        png = os.path.join(out_dir, "validation.png")
+        M.plot_validation(results, png, f"{pathlib.Path(lut_path).name}")
+        print(f"plot: {png}")
+    passed = "1st" in results and results["1st"]["passed"]
+    print("LUT " + ("PASSES" if passed else "FAILS") + " the linearity check "
+          "(1st order: rms ≤ 0.1 rad, π within 20 gray levels of 511.5)")
+    return 0 if passed else 2
+
+
+def _cli_fit(p, a, json, pathlib):
+    if a.path is None:
         p.error("fit requires a CSV file argument")
-    csv_path = pathlib.Path(a.csv)
+    csv_path = pathlib.Path(a.path)
     if not csv_path.exists():
-        p.error(f"file not found: {a.csv}")
-
+        p.error(f"file not found: {a.path}")
     try:
         dg_all, I_all = read_raw_csv(csv_path)
-        dg_used, phase = phase_from_intensity(dg_all, I_all, order=a.order, smooth=a.smooth)
-        voltages = build_lut(dg_used, phase, gray_ref=a.gray_ref)
-    except ValueError as e:
+        f = fit_lut(dg_all, I_all, order=a.order, smooth=a.smooth, gray_ref=a.gray_ref)
+        other = None
+        if a.compare:
+            o2 = "0th" if a.order == "1st" else "1st"
+            other = fit_lut(*read_raw_csv(a.compare), order=o2, smooth=a.smooth,
+                            gray_ref=a.gray_ref)
+    except (ValueError, OSError) as e:
         p.error(str(e))
+    dg_used, phase, voltages = f["dg"], f["phase"], f["voltages"]
 
     out_path = pathlib.Path(a.out) if a.out else csv_path.with_suffix(".lut")
     write_lut(voltages, out_path)
 
-    dg_pi = float(np.interp(np.pi, phase + np.arange(len(phase)) * 1e-12, dg_used))
     summary = {
         "csv": str(csv_path),
         "order": a.order,
         "points": len(dg_all),
-        "dg_at_pi": round(dg_pi, 1),
-        "dg_at_2pi": float(dg_used[-1]),
+        "dg_at_pi": round(f["dg_at_pi"], 1),
+        "dg_at_2pi": f["dg_at_2pi"],
         "voltage_min": int(voltages.min()),
         "voltage_max": int(voltages.max()),
         "out": str(out_path),
     }
+    if other is not None:
+        summary["compare_dg_at_pi"] = round(other["dg_at_pi"], 1)
+        summary["compare_dg_at_2pi"] = other["dg_at_2pi"]
+        summary["landmark_diff"] = round(max(abs(f[k] - other[k])
+                                             for k in ("dg_at_pi", "dg_at_2pi")), 1)
     if a.json:
         print(json.dumps(summary, indent=2))
     else:
         for k, v in summary.items():
-            print(f"  {k:<14} {v}")
+            print(f"  {k:<18} {v}")
 
     if a.plot:
         import matplotlib.pyplot as plt
@@ -593,7 +850,7 @@ if __name__ == "__main__":
         I_norm = (I_all - I_all.min()) / (I_all.max() - I_all.min())
         ax.plot(dg_all, I_norm, lw=0.8, label=f"I ({a.order} order, normalised)")
         ax.plot(dg_used, phase / TWO_PI, label="ΔΨ / 2π (used range)")
-        ax.axvline(dg_pi, color="gray", ls="--", lw=0.8, label="ΔΨ = π")
+        ax.axvline(f["dg_at_pi"], color="gray", ls="--", lw=0.8, label="ΔΨ = π")
         ax.axvline(dg_used[-1], color="gray", ls=":", lw=0.8, label="ΔΨ = 2π")
         ax.set_xlabel("ΔG (delta gray)")
         ax.set_ylabel("normalised")
@@ -609,3 +866,8 @@ if __name__ == "__main__":
         fig.savefig(png, dpi=150)
         print(f"plot saved to {png}")
         plt.show()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())

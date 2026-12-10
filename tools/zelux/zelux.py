@@ -242,21 +242,40 @@ class FakeCamera:
         self.scene_fn, self._shape = scene_fn, shape
         self.exposure_us, self.dark, self.read_noise = exposure_us, dark, read_noise
         self.max_count, self.bit_depth, self.bayer_phase = 1023, 10, 0
-        self.gain, self.roi = 0, (0, 0, shape[1] - 1, shape[0] - 1)
+        self.gain = 0
+        self.roi = None
         r, g, b = rgb_response
         self._resp = (r * bayer_mask(shape, "R") + g * bayer_mask(shape, "G")
                       + b * bayer_mask(shape, "B"))
         self._rng = np.random.default_rng(seed)
 
     @property
+    def roi(self):
+        return self._roi
+
+    @roi.setter
+    def roi(self, roi):
+        """Like ZeluxCamera.roi: (x0, y0, x1, y1) inclusive, even origin; None = full."""
+        if roi is None:
+            roi = (0, 0, self._shape[1] - 1, self._shape[0] - 1)
+        x0, y0, x1, y1 = (int(v) for v in roi)
+        if x0 % 2 or y0 % 2:
+            raise ValueError("ROI origin (x0, y0) must be even to keep the Bayer phase")
+        self._roi = (max(0, x0), max(0, y0), min(self._shape[1] - 1, x1),
+                     min(self._shape[0] - 1, y1))
+
+    @property
     def shape(self):
-        return self._shape
+        x0, y0, x1, y1 = self._roi
+        return y1 - y0 + 1, x1 - x0 + 1
 
     def snap(self, n_avg=1):
+        x0, y0, x1, y1 = self._roi
+        crop = (slice(y0, y1 + 1), slice(x0, x1 + 1))
         frames = []
         for _ in range(n_avg):
-            sig = self.scene_fn(self._shape) * self._resp * self.exposure_us
-            img = self.dark + sig + self.read_noise * self._rng.standard_normal(self._shape)
+            sig = (self.scene_fn(self._shape) * self._resp)[crop] * self.exposure_us
+            img = self.dark + sig + self.read_noise * self._rng.standard_normal(sig.shape)
             frames.append(np.clip(np.round(img), 0, self.max_count).astype(np.uint16))
         return frames[0] if n_avg == 1 else np.mean(frames, axis=0)
 

@@ -123,7 +123,9 @@ Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`.
 
 ## Calibration (custom LUT for 633 nm)
 
-The in-repo implementation of this procedure is [`tools/slm_lut`](../../tools/slm_lut).
+The in-repo implementation of this procedure is [`tools/slm_lut`](../../tools/slm_lut):
+`slm_lut.py align` → `measure` → `validate`, with the Zelux camera as the detector
+(see its README, "End-to-end workflow").
 It provides the stripe-grating pattern generator, a pluggable measurement loop
 (any detector that exposes a `measure_fn() -> float`), the phase fit, the
 Meadowlark `.lut` writer, and a ctypes SDK adapter (`meadowlark.py`, tested on

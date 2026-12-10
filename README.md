@@ -27,7 +27,7 @@ To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMA
 | `complex_encoding` | [`tools/complex_encoding`](tools/complex_encoding) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |
 | `zelux` | [`tools/zelux`](tools/zelux) | Thorlabs Zelux CS165CU1 camera adapter (raw Bayer frames) + spot finding, spot signal and auto exposure. `spot_meter` is the detector for `slm_lut`. |
 | `beam_steer` | [`tools/beam_steer`](tools/beam_steer) | Steers the SLM's 1st order onto a camera target with a blazed grating: scan → affine calibration, damped closed-loop centring, hold. |
-| `slm_lut` | [`tools/slm_lut`](tools/slm_lut) | Custom LUT calibration for the Meadowlark 10-bit SLM (diffractive method, user manual §5). Pattern gen + measurement loop (pluggable detector) + phase fitting + Meadowlark `.lut` writer + Blink SDK adapter. |
+| `slm_lut` | [`tools/slm_lut`](tools/slm_lut) | Custom LUT calibration for the Meadowlark 10-bit SLM (diffractive method, user manual §5). Camera workflow `align` → `measure` → `validate` (orders found automatically, exposure, drift, both orders as cross-check), phase fitting, Meadowlark `.lut` writer, Blink SDK adapter. |
 
 ## Setup
 
