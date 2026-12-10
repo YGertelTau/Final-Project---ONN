@@ -6,14 +6,29 @@ root (`C:\Users\molab\Final-Project---ONN`).
 
 ## Before you start (once per PowerShell window)
 
+There is **no Python on the system PATH**. `python` there is only a Microsoft Store
+placeholder that prints "Python was not found …". The lab's Python lives in the
+project's `.venv` and is only on PATH after activating it.
+
+**Once per user account** (no admin needed). Windows blocks the activation script
+otherwise ("running scripts is disabled on this system"):
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+**Every new PowerShell window:**
+
 ```powershell
 cd C:\Users\molab\Final-Project---ONN
-.\.venv\Scripts\Activate.ps1      # then `python` is the lab environment
+.\.venv\Scripts\Activate.ps1      # prompt starts with (.venv); now `python` is the lab's
 $env:PYTHONUTF8 = "1"             # otherwise help texts with θ, µ, ° crash the console
 ```
 
-If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
-once (no admin needed), or use `.\.venv\Scripts\python.exe` instead of `python`.
+Without activating, write `.\.venv\Scripts\python.exe` wherever this page says `python`.
+Optional: turn off the Store placeholder in **Settings → Apps → Advanced app settings →
+App execution aliases** (*python.exe*, *python3.exe*), so a missing venv gives a clear
+"not recognized" instead.
 
 ### Hardware checklist
 
@@ -160,6 +175,8 @@ python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a k
 
 | Message | Cause, fix |
 |---|---|
+| `Python was not found; run without arguments to install from the Microsoft Store` | The venv isn't active: `.\.venv\Scripts\Activate.ps1` (see "Before you start"). |
+| `… Activate.ps1 cannot be loaded because running scripts is disabled on this system` | Once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | `UnicodeEncodeError: 'charmap' codec …` | Console encoding. `$env:PYTHONUTF8 = "1"`. |
 | `camera frame timed out … Is ThorCam running?` | Close ThorCam (or the other Python program using the camera). |
 | `no Thorlabs camera found` | USB cable; ThorCam installed? Device Manager should list "Thorlabs Camera Zelux". |
