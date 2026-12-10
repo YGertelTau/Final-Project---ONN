@@ -10,10 +10,14 @@ tools/            one folder per tool: code + README + results/
 docs/theory/      cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
 equipment_setup/  lab hardware reference: lab_pc/ (PC setup, constraints), slm/ (manuals, LUTs, SDK notes)
-scratch/          freeform experiments (gitignored)
+scratch/          freeform experiments and setup-specific data, e.g. calibrations (gitignored)
+COMMANDS.md       command cheat sheet for running the tools from PowerShell
 ```
 
 ## Tools
+
+To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMANDS.md)**
+(one section per tool, plus a hardware checklist and troubleshooting).
 
 | Tool | Folder | Purpose |
 |---|---|---|

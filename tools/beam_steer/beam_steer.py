@@ -525,4 +525,5 @@ if __name__ == "__main__":
                    iterations=len(hist), date=time.strftime("%Y-%m-%d %H:%M:%S"))
         print(json.dumps(res))
         if a.hold or a.hold_file:
+            cam.close()          # release the camera for other programs; only the SLM is held
             _hold(slm, a.hold_file)

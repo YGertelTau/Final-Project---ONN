@@ -1,0 +1,171 @@
+# Command cheat sheet
+
+Commands for running the tools yourself from **PowerShell on the lab PC**. Each tool's
+README has the details; this page is the quick version. Run everything from the repo
+root (`C:\Users\molab\Final-Project---ONN`).
+
+## Before you start (once per PowerShell window)
+
+```powershell
+cd C:\Users\molab\Final-Project---ONN
+.\.venv\Scripts\Activate.ps1      # then `python` is the lab environment
+$env:PYTHONUTF8 = "1"             # otherwise help texts with θ, µ, ° crash the console
+```
+
+If `Activate.ps1` is blocked, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`
+once (no admin needed), or use `.\.venv\Scripts\python.exe` instead of `python`.
+
+### Hardware checklist
+
+Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
+
+- **Close Blink and ThorCam.** Only one program can use the SLM or the camera. With
+  ThorCam open, every camera frame times out.
+- **Sit at the PC, not on Remote Desktop.** Remote Desktop removes the SLM's display;
+  the SLM then can't be opened.
+- **Laser on, beam on the camera**, and an ND filter in front of the camera if you need
+  intensities (without one, the spots saturate even at 40 µs).
+- **Opening the SLM takes about 1 minute** (it loads the LUT). That's normal.
+- **A program that holds a grating** (`--hold`) keeps the SLM until you press Enter in
+  its window, or until its stop file exists:
+  `New-Item scratch\beam_steer\STOP`.
+- **Stuck program** (e.g. after closing the window mid-run):
+  `Get-Process python | Stop-Process`. Check the LUT afterwards (see `slm_lut`).
+
+---
+
+## fourier_spatial: tilt angle ↔ spot position (x = f·sin θ)
+
+```powershell
+python tools\fourier_spatial\fourier_spatial.py angle    -f 200 -l 633 --unit deg 0.5 1 1.5   # angles -> mm
+python tools\fourier_spatial\fourier_spatial.py position -f 200 -l 633 --unit deg 5 -5        # mm -> angles
+python tools\fourier_spatial\fourier_spatial.py angle    -f 200 --json 1.5                     # JSON output
+python tools\fourier_spatial\fourier_spatial.py selftest
+```
+
+## source_placement: which table hole for a beam source at tilt θ
+
+```powershell
+python tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
+python tools\source_placement\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
+python tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
+python tools\source_placement\source_placement.py selftest
+```
+
+`-p` is the hole pitch: 25 (metric table) or 25.4 (imperial). `--off-side/--off-back`:
+where the lens strike point sits relative to its nearest hole, in mm.
+Always read `angle_error_deg`: small angles need long distances on a 25 mm grid. At
+~400 mm no hole gives 1.43°, and `dist` then returns the least-bad hole (here 0°).
+
+## complex_encoding: complex field on the phase-only SLM
+
+API only (import it from Python). From the shell, just the self-test:
+
+```powershell
+python tools\complex_encoding\complex_encoding.py selftest
+```
+
+## zelux: the Thorlabs camera
+
+```powershell
+python tools\zelux\spots.py          # self-test (no hardware)
+```
+
+Grab one frame, save it, and list the brightest spots (`scratch\` is gitignored):
+
+```powershell
+New-Item -ItemType Directory -Force scratch | Out-Null
+@'
+import sys; sys.path.insert(0, "tools/zelux")
+import numpy as np, matplotlib.pyplot as plt
+from zelux import ZeluxCamera, red_plane
+from spots import find_spots
+with ZeluxCamera(exposure_us=40) as cam:      # exposure in microseconds
+    img = cam.snap()
+    print(cam.info())
+np.save("scratch/frame.npy", img)
+plt.imsave("scratch/frame.png", red_plane(img), cmap="gray", vmin=0, vmax=1023)
+print("max", img.max(), "| saturated pixels", int((img >= 1022).sum()))
+print("spots (x, y, peak):", find_spots(img, n=5))
+'@ | python -
+```
+
+The PNG shows only the red pixels (half resolution, 720×540), which are the ones the
+red laser reaches.
+
+## slm_lut: custom LUT calibration
+
+```powershell
+python tools\slm_lut\slm_lut.py selftest
+python tools\slm_lut\slm_lut.py fit scratch\Raw0.csv --order 1st --out scratch\slm8125_at633.lut --plot
+python tools\slm_lut\slm_lut.py fit scratch\Raw0.csv --order 0th --smooth 0
+```
+
+Check which LUT the SLM has loaded (prints the LUT path, temperature; takes ~1 min):
+
+```powershell
+@'
+import sys; sys.path.insert(0, "tools/slm_lut")
+from meadowlark import MeadowlarkSLM
+with MeadowlarkSLM() as slm:        # loads the factory LUT on open
+    print(slm.lut_name(), slm.temperature())
+'@ | python -
+```
+
+Measure a calibration (`Raw0.csv`) with the camera as the detector. Needs an ND filter,
+and the 1st-order spot position (x, y) from a stripe grating, e.g. via the frame grab above:
+
+```powershell
+@'
+import sys; sys.path.insert(0, "tools/slm_lut"); sys.path.insert(0, "tools/zelux")
+from meadowlark import MeadowlarkSLM
+from zelux import ZeluxCamera
+from spots import spot_meter
+from slm_lut import run_calibration
+X, Y = 720, 540                                   # 1st-order spot on the camera, pixels
+with MeadowlarkSLM() as slm, slm.linear_lut(), ZeluxCamera(exposure_us=40) as cam:
+    meter = spot_meter(cam, X, Y, half=10)        # raises if the spot saturates
+    run_calibration(slm, meter, out_csv="scratch/Raw0.csv",
+                    meta={"wavelength_nm": 633, **cam.info()})
+'@ | python -
+```
+
+`linear_lut()` loads the linear LUT for the measurement and restores the factory LUT
+afterwards, even after an error. Each LUT switch takes ~30 s.
+
+## beam_steer: steer the 1st order onto the camera
+
+```powershell
+python tools\beam_steer\beam_steer.py selftest
+python tools\beam_steer\beam_steer.py scan   --calib scratch\beam_steer\steering_calibration.json
+python tools\beam_steer\beam_steer.py centre --calib scratch\beam_steer\steering_calibration.json --hold
+python tools\beam_steer\beam_steer.py centre --calib scratch\beam_steer\steering_calibration.json --target 400 700 --hold
+python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a known grating, no camera
+```
+
+- `New-Item -ItemType Directory -Force scratch\beam_steer` once before the first scan.
+- **Rerun `scan`** whenever the SLM, the camera or the beam has moved. `centre` reports an
+  error if the spot isn't where the calibration expects it.
+- `centre` prints the grating it ended on (`fx`, `fy`), so you can show it again later
+  with `show --f FX FY`.
+- `--hold` keeps the grating until Enter. `--hold-file PATH` holds until that file
+  exists, e.g. `--hold-file scratch\beam_steer\STOP`, then release with
+  `New-Item scratch\beam_steer\STOP`. While holding, `centre` releases the camera, so
+  you can grab frames meanwhile.
+- `--exposure` sets the camera exposure in µs (default 40, the minimum).
+
+---
+
+## Troubleshooting
+
+| Message | Cause, fix |
+|---|---|
+| `UnicodeEncodeError: 'charmap' codec …` | Console encoding. `$env:PYTHONUTF8 = "1"`. |
+| `camera frame timed out … Is ThorCam running?` | Close ThorCam (or the other Python program using the camera). |
+| `no Thorlabs camera found` | USB cable; ThorCam installed? Device Manager should list "Thorlabs Camera Zelux". |
+| `SLM display not found: the SDK fell back to simulation mode` | You're on Remote Desktop, or the SLM's HDMI display is off. Work at the PC. |
+| `Load_lut(...) returned …; controller reports …` | The LUT didn't load. Close Blink; check the file exists. |
+| `need >= 3 detected points to fit … Is the laser on` | No spot on the camera: laser, beam path, or the beam is off the sensor. |
+| `no spot within 150 px of the predicted …` | Laser off, or the setup moved: rerun `scan`. |
+| `saturated pixel in spot window` | Lower the exposure or add an ND filter. |
+| Program seems frozen right after start | Normal for ~1 min while the SLM loads its LUT. |
