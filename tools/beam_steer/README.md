@@ -20,11 +20,22 @@ the grating frequency:
 p = A · (fx, fy) + c        p = spot position on the camera (x, y) in pixels
 ```
 
-- **`scan`** shows gratings along ±x and ±y (periods 512 → 6 px) and, for each one,
+- **`scan`** shows gratings along ±x and ±y (periods 64 → 6 px) and, for each one,
   finds the light that *appeared* relative to a flat-SLM frame. Taking the difference
-  isolates the steered order from the 0th order and stray light. A least-squares fit
-  (with outlier rejection) gives A and c, which are saved to JSON. Spots touching the
-  sensor edge are skipped, because the centre of a clipped spot is biased.
+  isolates the steered order from the 0th order and stray light. Then:
+  - **Tracking:** each direction runs from weak to strong gratings, and each new spot
+    must lie near the position extrapolated from the previous ones. When the +1 order
+    leaves the sensor, the direction stops. Without tracking, the scan latched onto
+    the −1 order on the other side, which is ~1/3 as bright here, and the fit was
+    wrong (first run on 2026-12-10).
+  - **Not used:** spots touching the sensor edge, faint fragments of a spot sliding off
+    it (< 20 % of the direction's median brightness), and spots within 60 px of the
+    0th order (they overlap it, which biases the centroid).
+  - **Sign check:** the two directions of an axis must move in opposite directions. If
+    they move the same way, the dimmer one followed the −1 order, and its points are
+    kept with f negated.
+  - **Fit:** a least-squares fit with iterated outlier rejection gives A and c, saved
+    to JSON.
 - **`centre`** computes the grating for the target from the calibration, then corrects
   it with **damped** feedback (60 % steps). It follows the blob nearest the predicted
   position, so other orders and stray spots are ignored. The final grating stays on
@@ -76,6 +87,13 @@ The beam's 0th order landed in the sensor's top-left corner (≈ 96, 30). Result
   `f = (-0.10075, +0.0633)`, periods ≈ 9.9 px (x) and 15.8 px (y).
 - **Overshoot:** undamped feedback swung back and forth (the spot is saturated, so
   each measured position is slightly off); 60 % steps converged in 2 iterations.
+
+## Calibration on 2026-12-10
+
+0th order at (415, 294). `scan` gave A = [[−5204, −211], [−184, 5188]], c = (416.1,
+293.2): **5,200 camera px per cycle/SLM px on both axes, rotated +2.0°, mirrored** (+fx
+moves the spot left on the camera). Fit RMS 1.2 px over 25 points. Only the 6 px
+grating was rejected (its spot merged with another).
 
 ## Known issues
 

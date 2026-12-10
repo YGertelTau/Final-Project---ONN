@@ -132,26 +132,41 @@ class SteeringCalibration:
         """Mean scale (camera px per cycle/SLM px) and axis rotation (deg)."""
         sx, sy = np.linalg.norm(self.A[:, 0]), np.linalg.norm(self.A[:, 1])
         rot = np.degrees(np.arctan2(self.A[1, 0], self.A[0, 0]))
+        rot = (rot + 90) % 180 - 90          # rotation of the axis lines, sign of x aside
         return (sx + sy) / 2, rot
+
+    @property
+    def mirrored(self):
+        """True if the camera sees the SLM mirrored (det A < 0)."""
+        return bool(np.linalg.det(self.A) < 0)
 
     @classmethod
     def fit(cls, fs, ps, meta=None, reject=3.0):
-        """Least-squares affine fit with one round of outlier rejection."""
+        """
+        Least-squares affine fit with iterated outlier rejection: points further than
+        reject × the median residual (at least 1 px) are dropped, and dropped points
+        that fit again are readmitted, until the set is stable.  The returned A, c are
+        fitted on exactly the points marked used.
+        """
         F = np.asarray(fs, dtype=float)
         P = np.asarray(ps, dtype=float)
         if len(F) < 3:
             raise ValueError(f"need >= 3 detected points to fit, got {len(F)}. "
                              "Is the laser on and the beam on the sensor?")
+        Xall = np.column_stack([F, np.ones(len(F))])
+
+        def solve(k):
+            s, *_ = np.linalg.lstsq(Xall[k], P[k], rcond=None)
+            return s, np.hypot(*(Xall @ s - P).T)
+
         keep = np.ones(len(F), bool)
-        for _ in range(2):
-            X = np.column_stack([F[keep], np.ones(keep.sum())])
-            sol, *_ = np.linalg.lstsq(X, P[keep], rcond=None)
-            res = np.hypot(*(np.column_stack([F, np.ones(len(F))]) @ sol - P).T)
-            lim = reject * max(np.median(res[keep]), 1.0)
-            new = res <= lim
+        sol, res = solve(keep)
+        for _ in range(20):
+            new = res <= reject * max(np.median(res[keep]), 1.0)
             if new.sum() < 3 or np.array_equal(new, keep):
                 break
             keep = new
+            sol, res = solve(keep)
         A, c = sol[:2].T, sol[2]
         if abs(np.linalg.det(A)) < 1e-6 * np.abs(A).max() ** 2:
             raise ValueError("points don't span both directions (scan both fx and fy)")
@@ -184,48 +199,117 @@ def _frame(slm, cam, pattern, settle_s):
     return cam.snap()
 
 
-def scan(slm, cam, periods=(512, 256, 128, 64, 32, 16, 12, 8, 6), settle_s=0.15,
-         min_shift_px=15, verbose=True):
-    """
-    Show blazed gratings along ±x and ±y, find the light each one creates relative to
-    a flat SLM, and fit the steering calibration.
+def _line_predict(ray, t):
+    """Extrapolate a ray of (t, x, y) points, linear in t, to t."""
+    T = np.array([r[0] for r in ray])
+    P = np.array([(r[1], r[2]) for r in ray])
+    X = np.column_stack([T, np.ones(len(T))])
+    sol, *_ = np.linalg.lstsq(X, P, rcond=None)
+    return sol[0] * t + sol[1], sol[0]          # prediction, velocity (px per unit t)
 
-    Blobs touching the sensor edge are not used.
+
+def scan(slm, cam, periods=(64, 48, 32, 24, 16, 12, 10, 8, 6), settle_s=0.15,
+         min_shift_px=60, track_tol=0.15, min_sum_frac=0.2, verbose=True):
+    """
+    Show blazed gratings along ±x and ±y, follow the light each one creates relative
+    to a flat SLM, and fit the steering calibration.
+
+    Each direction ("ray") runs from weak to strong gratings.  The spot moves linearly
+    with the grating frequency, so after the first points each new spot must lie near
+    the extrapolated position (within track_tol × its distance from the 0th order, at
+    least 30 px); when it isn't found, the spot has left the sensor and that ray stops.
+    Without this, the scan would pick up the −1 order (on the other side) once the +1
+    order is gone.
+
+    If the two rays of one axis move the same way, one of them followed the −1 order
+    from the start (its +1 order was off the sensor already).  The dimmer one is that
+    ray (a blazed grating puts more light into +1); its points are kept with f negated,
+    since the −1 order of f sits where the +1 order of −f would.
+
+    Spots touching the sensor edge and spots closer than min_shift_px to the 0th order
+    (overlapping it, so their centroid is biased) are not used.
     Returns (SteeringCalibration, log).  The flat-SLM 0th order is recorded in
-    meta['zero_order'] (brightest blob of the flat frame, may be clipped by the sensor
-    edge).  Points closer than min_shift_px to that 0th order are ignored.
+    meta['zero_order'] (may be clipped by the sensor edge).
     """
     shape = getattr(slm, "shape", SLM_SHAPE)
     flat = _frame(slm, cam, np.zeros(shape, np.uint16), settle_s)
     zb = blobs(flat, cam.bayer_phase, max_count=cam.max_count)
-    zero = (zb[0]["x"], zb[0]["y"]) if zb else None
+    zero = np.array([zb[0]["x"], zb[0]["y"]]) if zb else None
     if verbose:
         print(f"flat SLM: 0th order {'not on the sensor' if zero is None else f'at ({zero[0]:.0f}, {zero[1]:.0f})'}")
-    fs, ps, log = [], [], []
+    log, rays = [], {}
     for axis in ("x", "y"):
         for sign in (+1, -1):
-            for P in periods:
-                f = (sign / P, 0.0) if axis == "x" else (0.0, sign / P)
+            ray = []                      # (t, x, y, sum)
+            for P in sorted(periods, reverse=True):
+                t = 1.0 / P
+                f = (sign * t, 0.0) if axis == "x" else (0.0, sign * t)
                 img = _frame(slm, cam, blazed(*f, shape=shape), settle_s)
-                new = blobs(img, cam.bayer_phase, ref=flat, max_count=cam.max_count)
-                b = new[0] if new else None
-                ok = b is not None and not b["edge"] and (
+                cands = [b for b in blobs(img, cam.bayer_phase, ref=flat, max_count=cam.max_count)
+                         if not b["edge"]]
+                pred = None
+                if len(ray) >= 2:
+                    pred, _ = _line_predict(ray, t)
+                elif len(ray) == 1 and zero is not None:
+                    pred = zero + (np.array(ray[0][1:3]) - zero) * t / ray[0][0]
+                if pred is None:
+                    b = cands[0] if cands else None          # brightest new light
+                else:
+                    ref_pt = zero if zero is not None else np.array(ray[0][1:3])
+                    tol = max(30.0, track_tol * np.hypot(*(pred - ref_pt)))
+                    b = nearest_blob(cands, pred, tol)
+                # a spot sliding off the sensor leaves a faint fragment whose centroid
+                # is biased: treat it as gone
+                faint = bool(b is not None and len(ray) > 0 and
+                             b["sum"] < min_sum_frac * np.median([r[3] for r in ray]))
+                shift_ok = b is not None and not faint and (
                     zero is None or np.hypot(b["x"] - zero[0], b["y"] - zero[1]) >= min_shift_px)
-                log.append(dict(fx=f[0], fy=f[1], blob=b, used=bool(ok)))
-                if ok:
-                    fs.append(f)
-                    ps.append((b["x"], b["y"]))
+                if shift_ok:
+                    ray.append((t, b["x"], b["y"], b["sum"]))
+                log.append(dict(fx=f[0], fy=f[1], blob=b, predicted=None if pred is None else pred.tolist(),
+                                used=bool(shift_ok)))
+                ends = (b is None and pred is not None) or faint
                 if verbose:
-                    where = "-" if b is None else (f"({b['x']:7.1f}, {b['y']:7.1f}) sum {b['sum']:9.0f} "
-                                                   f"sat {b['saturated']}{' EDGE' if b['edge'] else ''}")
-                    print(f"  f = ({f[0]:+.4f}, {f[1]:+.4f}): {where}{'' if ok else '  (not used)'}")
-    meta = dict(date=time.strftime("%Y-%m-%d %H:%M:%S"), zero_order=zero,
+                    where = "-" if b is None else f"({b['x']:7.1f}, {b['y']:7.1f}) sum {b['sum']:9.0f} sat {b['saturated']}"
+                    note = ("  (spot left the sensor: ray ends)" if ends else
+                            "  (too close to 0th order)" if not shift_ok and b is not None else "")
+                    print(f"  f = ({f[0]:+.4f}, {f[1]:+.4f}): {where}{note}")
+                if ends:
+                    break
+            rays[(axis, sign)] = ray
+
+    # the two rays of an axis must move in opposite directions
+    flips = []
+    for axis in ("x", "y"):
+        rp, rm = rays[(axis, +1)], rays[(axis, -1)]
+        if len(rp) >= 2 and len(rm) >= 2:
+            vp, vm = _line_predict(rp, 0)[1], _line_predict(rm, 0)[1]
+            if np.dot(vp, vm) > 0:
+                dim = (axis, +1) if np.median([r[3] for r in rp]) < np.median([r[3] for r in rm]) else (axis, -1)
+                flips.append(dim)
+                if verbose:
+                    print(f"note: the {dim[0]}{'+' if dim[1] > 0 else '-'} ray followed the -1 order; "
+                          "its points are used with f negated")
+        elif len(rp) + len(rm) > 0 and verbose:
+            print(f"warning: only one direction of the {axis} axis was seen; its sign can't be "
+                  "cross-checked (move the 0th order away from the sensor edge)")
+    fs, ps = [], []
+    for (axis, sign), ray in rays.items():
+        s = -sign if (axis, sign) in flips else sign
+        for t, x, y, _ in ray:
+            fs.append((s * t, 0.0) if axis == "x" else (0.0, s * t))
+            ps.append((x, y))
+
+    meta = dict(date=time.strftime("%Y-%m-%d %H:%M:%S"),
+                zero_order=None if zero is None else zero.tolist(),
+                flipped_rays=[f"{a}{'+' if s > 0 else '-'}" for a, s in flips],
                 camera=cam.info() if hasattr(cam, "info") else None,
                 slm_lut=slm.lut_name() if hasattr(slm, "lut_name") else None)
     cal = SteeringCalibration.fit(fs, ps, meta)
     if verbose:
         s, rot = cal.px_per_cycle
-        print(f"fit: {s:.0f} camera px per cycle/SLM px, axes rotated {rot:+.1f} deg, "
+        print(f"fit: {s:.0f} camera px per cycle/SLM px, axes rotated {rot:+.1f} deg"
+              f"{', mirrored' if cal.mirrored else ''}, "
               f"rms {cal.meta['rms_px']:.1f} px over {cal.meta['n_points']} points "
               f"({cal.meta['n_rejected']} rejected)")
     return cal, log
@@ -283,16 +367,17 @@ class _FakeSLM:
         self.pattern = p
 
 
-def _fake_optics(slm, A, c, sigma=6.0, flux=12.0, stray=(1300.0, 900.0)):
-    """Camera scene: 0th order at c, +1 order at A·f + c, weak −1 and +2 orders,
-    plus a fixed stray spot.  Flux in counts/µs at the peak."""
+def _fake_optics(slm, A, c, sigma=6.0, flux=12.0, stray=(1300.0, 900.0), w_minus=0.3):
+    """Camera scene: 0th order at c, +1 order at A·f + c, −1 order (w_minus; ~0.3 in
+    the lab on 2026-12-10) and a weak +2 order, plus a fixed stray spot.
+    Flux in counts/µs at the peak."""
     def scene(shape):
         fx, fy = grating_frequency(slm.pattern)
         f = np.array([fx, fy])
         on = np.hypot(fx, fy) > 1e-6
         spots = [(c, 1.0 if not on else 0.08)]
         if on:
-            spots += [(A @ f + c, 0.85), (A @ -f + c, 0.03), (A @ (2 * f) + c, 0.02)]
+            spots += [(A @ f + c, 0.85), (A @ -f + c, w_minus), (A @ (2 * f) + c, 0.02)]
         spots.append((np.array(stray), 0.5))
         yy, xx = np.mgrid[0:shape[0], 0:shape[1]]
         out = np.zeros(shape)
@@ -315,21 +400,29 @@ def _selftest():
         est = grating_frequency(g)
         assert np.allclose(est, f, atol=1e-6), (f, est)
 
-    # setup like the lab trial: 0th order near the top-left corner, rotated axes
+    # lab-like optics (rotated axes, strong −1 order), with the 0th order where it was
+    # on 2026-12-10 (interior: +1 order leaves the sensor in some directions) and on
+    # 2026-12-06 (corner: the −y ray only ever sees the −1 order; the +x ray sees its
+    # +1 order once, just inside the edge, then ends)
     A_true = np.array([[-5270.0, -370.0], [-213.0, 5190.0]])
-    c_true = np.array([96.0, 30.0])
-    slm = _FakeSLM()
-    cam = FakeCamera(_fake_optics(slm, A_true, c_true), shape=(1080, 1440), exposure_us=40)
-
-    cal, log = scan(slm, cam, settle_s=0, verbose=False)
-    assert np.allclose(cal.A, A_true, rtol=0.02, atol=60), cal.A
-    assert np.hypot(*(cal.c - c_true)) < 5, cal.c
-    assert cal.meta["rms_px"] < 2, cal.meta
-    # the stray spot and the −1 order were never taken for the steered order
-    for e in log:
-        if e["used"]:
-            p = A_true @ [e["fx"], e["fy"]] + c_true
-            assert np.hypot(e["blob"]["x"] - p[0], e["blob"]["y"] - p[1]) < 3, e
+    for c_true, expect_flips in [((414.0, 294.0), set()), ((96.0, 30.0), {"y-"})]:
+        c_true = np.array(c_true)
+        slm = _FakeSLM()
+        cam = FakeCamera(_fake_optics(slm, A_true, c_true), shape=(1080, 1440), exposure_us=40)
+        cal, log = scan(slm, cam, settle_s=0, verbose=False)
+        assert np.allclose(cal.A, A_true, rtol=0.02, atol=60), (c_true, cal.A)
+        assert np.hypot(*(cal.c - c_true)) < 5, (c_true, cal.c)
+        assert cal.meta["rms_px"] < 2, cal.meta
+        assert set(cal.meta["flipped_rays"]) == expect_flips, cal.meta["flipped_rays"]
+        # every used point is the +1 order (or, for a flipped ray, the −1 order), never
+        # the stray spot or another order
+        for e in log:
+            if e["used"]:
+                f = np.array([e["fx"], e["fy"]])
+                ray = ("x" if f[0] else "y") + ("+" if f.sum() > 0 else "-")
+                m = -1 if ray in cal.meta["flipped_rays"] else 1
+                p = A_true @ (m * f) + c_true
+                assert np.hypot(e["blob"]["x"] - p[0], e["blob"]["y"] - p[1]) < 3, (c_true, e)
 
     # centring converges to the target, also off-centre targets
     for target in [(720, 540), (400, 700)]:
@@ -418,6 +511,8 @@ if __name__ == "__main__":
         try:
             if a.mode == "scan":
                 cal, _ = scan(slm, cam)
+                if getattr(cam, "dropped_frames", 0):
+                    print(f"note: {cam.dropped_frames} camera frame(s) timed out and were retried")
                 cal.save(a.calib)
                 print(f"saved {a.calib}")
                 raise SystemExit(0)

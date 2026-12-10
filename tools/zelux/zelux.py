@@ -171,21 +171,32 @@ class ZeluxCamera:
             self._cam.disarm()
             self._armed = False
 
-    def snap(self, n_avg=1):
+    def snap(self, n_avg=1, retries=2):
         """
         One software-triggered frame (uint16, raw Bayer), or the float mean of n_avg
         frames.  Each frame is exposed after this call, so it shows what the SLM
         displayed at call time (plus whatever changes during the exposure).
+
+        A frame that times out is retried up to `retries` times after re-arming the
+        camera (an occasional frame was dropped during a 37-frame scan, 2026-12-10).
+        self.dropped_frames counts the retries.
         """
         self._arm()
         frames = []
         for _ in range(n_avg):
-            self._cam.issue_software_trigger()
-            f = self._cam.get_pending_frame_or_null()
-            if f is None:
+            for attempt in range(retries + 1):
+                self._cam.issue_software_trigger()
+                f = self._cam.get_pending_frame_or_null()
+                if f is not None:
+                    break
+                self.dropped_frames = getattr(self, "dropped_frames", 0) + 1
+                self._disarm()
+                self._arm()
+            else:
                 raise TimeoutError(
-                    "camera frame timed out. Is ThorCam (or another program) running? It can "
-                    "hold the camera's image stream while this SDK still opens the camera.")
+                    f"camera frame timed out {retries + 1} times. Is ThorCam (or another "
+                    "program) running? It can hold the camera's image stream while this SDK "
+                    "still opens the camera.")
             frames.append(np.copy(f.image_buffer).reshape(self.shape))
         if n_avg == 1:
             return frames[0]
