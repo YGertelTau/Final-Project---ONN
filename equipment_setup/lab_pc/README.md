@@ -151,6 +151,7 @@ These are the points that matter when you write code elsewhere and run it on thi
 - [ ] Write a custom LUT for **633 nm** (the factory LUT is for 635 nm).
 - [x] `MeadowlarkHDMI` wrapper for slmsuite: `tools/slm_lut/meadowlark_slmsuite.py` (wraps our `MeadowlarkSLM`).
 - [x] Zelux camera: ThorCam installed, Python adapter in [`tools/zelux`](../../tools/zelux).
+- [ ] When wavefront correction is needed: a Zelux camera wrapper for slmsuite, then `FourierSLM.wavefront_calibrate` (not before; see [SLM README](../slm/README.md#slmsuite-what-we-use-what-still-overlaps-when-to-migrate-decided-2026-12-13)).
 - [ ] Camera: get the VA Imaging model, then install its SDK or GenTL producer and write an slmsuite camera wrapper.
 - [ ] Install the Thorlabs Optical Power Monitor driver; confirm the PM shows up in `pyvisa`.
 - [ ] IT approval for RustDesk and an SSH port. Then implement the [SSH plan](ssh_setup_suggestion.md).

@@ -52,4 +52,5 @@ Python 3.10+ recommended.
 - Throwaway work goes in `scratch/` (not tracked).
 - SLM phases follow slmsuite's convention: patterns come from `slmsuite.holography.toolbox`, displayed
   through `MeadowlarkHDMI` (`tools/slm_lut/meadowlark_slmsuite.py`). Write our own code only for what
-  slmsuite lacks (hardware adapter, steering calibration, Bolduc encoding).
+  slmsuite lacks (hardware adapter, steering calibration, Bolduc encoding). What still overlaps and when
+  to migrate calibration to slmsuite: [SLM README](equipment_setup/slm/README.md#slmsuite-what-we-use-what-still-overlaps-when-to-migrate-decided-2026-12-13).

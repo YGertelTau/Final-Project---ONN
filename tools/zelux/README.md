@@ -95,5 +95,6 @@ of `spot_signal` with exposure, saturation detection (including a pixel at exact
 ## Not done yet
 
 - Nothing measured with the laser on the camera yet.
-- Not wrapped as an slmsuite camera (`slmsuite.hardware.cameras.camera.Camera`); do
-  that if we adopt slmsuite's Fourier or wavefront calibration.
+- Not wrapped as an slmsuite camera (`slmsuite.hardware.cameras.camera.Camera`). The trigger is
+  wavefront correction: then wrap it and use slmsuite's `FourierSLM` for that calibration only
+  (see the [SLM README](../../equipment_setup/slm/README.md#slmsuite-what-we-use-what-still-overlaps-when-to-migrate-decided-2026-12-13)).

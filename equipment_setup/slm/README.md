@@ -114,6 +114,29 @@ Adapter test (2026-12-06, `tools/slm_lut/meadowlark.py`): `GetNumDisplaysFound=1
 
 Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`. It shows images in a fullscreen OpenCV window placed right of the primary monitor and uses the SDK only for the LUT and temperature. So a fullscreen window (like slmsuite's `ScreenMirrored`) with the SDK for the LUT also works. Showing plain 8-bit gray that way gives 10-bit value 4g + (g mod 4): an error of at most 3/1024 of 2π, but only 8-bit precision.
 
+### slmsuite: what we use, what still overlaps, when to migrate (decided 2026-12-13)
+
+- **Masks and display run on slmsuite.** `set_phase` (wrap, sign, gray conversion), `toolbox`
+  patterns, `imprint` regions and `set_aperture` centring all go through `MeadowlarkHDMI`. New
+  pattern code should use slmsuite, not copy it.
+- **Ours on purpose:**
+  - `MeadowlarkSLM`: slmsuite's driver fails with this SDK.
+  - Bolduc encoding (`complex_encoding`): not in slmsuite.
+  - steering calibration (`beam_steer`)
+- **Overlap kept on purpose:** `beam_steer.blazed()` and `complex_encoding.grating_carrier()`
+  repeat `toolbox.phase.blaze`. They're ~15 tested lines that other code relies on. Replacing
+  them would gain nothing.
+- **Parallel calibration path, not migrated:** `beam_steer`, `slm_lut` and `zelux` talk to the
+  hardware directly instead of slmsuite's `FourierSLM` and `Camera` classes. So slmsuite's own
+  calibrations (Fourier, phase response, wavefront) aren't usable yet. They work and are
+  tested, and the optics are still changing, so the move isn't worth it now.
+- **Trigger to migrate: when wavefront correction is needed.** The SLM came without a
+  correction file, and `FourierSLM.wavefront_calibrate` shouldn't be rewritten here. Then:
+  1. Write a small Zelux `Camera` wrapper for slmsuite (same pattern as `MeadowlarkHDMI`).
+  2. Use `FourierSLM` for the wavefront calibration only. Its correction phase goes into
+     `slm.source["phase"]`, and `set_phase` adds it to every mask automatically.
+  3. Keep `beam_steer` and `slm_lut` unless slmsuite's versions prove better on the bench.
+
 ### Open questions
 
 - **LUT after `Delete_SDK`:** does the controller keep the LUT, or revert? Not documented. Until known, keep the SDK open for the whole session, or use `Store_lut`.
