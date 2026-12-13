@@ -43,6 +43,16 @@ def default_lut():
     return os.environ.get("ONN_SLM_LUT") or FACTORY_LUT
 
 
+def phase_to_gray(phase_rad):
+    """
+    Radians -> 10-bit gray, wrapped mod 2π (0 rad = gray 0, same convention as
+    beam_steer.blazed).  Rounds to the nearest level, so masks saved from gray
+    patterns (2π·gray/1024, even as float32) map back exactly.
+    """
+    return (np.rint(np.mod(np.asarray(phase_rad, dtype=float) / (2 * np.pi), 1.0) * 1024)
+            .astype(np.uint16) % 1024)
+
+
 class MeadowlarkSLM:
     def __init__(self, display=0, board=0, lut="default", sdk_dir=SDK_DIR):
         """lut: path to load on open; "default" = default_lut(); None = leave as is."""
@@ -143,6 +153,10 @@ class MeadowlarkSLM:
         rc = self._lib.Write_image(self.display,
                                    rgba.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)), 0)
         return rc
+
+    def write_phase(self, phase_rad):
+        """Show a (height, width) phase in radians (any range; wrapped mod 2π)."""
+        return self.write_pattern(phase_to_gray(phase_rad))
 
     # --- lifetime ---------------------------------------------------------
     def close(self):

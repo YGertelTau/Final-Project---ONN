@@ -1,0 +1,170 @@
+"""
+Show several masks on the SLM at once, e.g. the steering grating + a data mask.
+
+On a phase-only SLM, superposing masks = adding their phases mod 2π; the LUT then maps
+the sum to voltages once.  Masks are full-frame (1200, 1920) .npy files:
+  - real dtype:    phase in radians, added
+  - complex dtype: a field (amplitude ≤ 1 + phase).  At most one per load; it is
+    Bolduc-encoded with the sum of the real masks (the steering grating) as carrier,
+    so the field appears in the steered +1 order.
+
+Masks live in scratch/slm_masks/ as <kind>_<what>_<YYYYMMDD>.npy (steer_, data_, ...).
+`beam_steer centre` writes steer_centre_<date>.npy.
+
+    python slm_masks.py steer_centre_20261213 data_vortex_20261213
+    python slm_masks.py selftest
+"""
+
+import os
+import sys
+
+import numpy as np
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _d in ("beam_steer", "slm_lut", "complex_encoding"):
+    if os.path.join(_HERE, "..", _d) not in sys.path:
+        sys.path.insert(0, os.path.join(_HERE, "..", _d))
+from beam_steer import SLM_SHAPE, _hold, blazed  # noqa: E402
+from complex_encoding import bolduc_phase, first_order_field  # noqa: E402
+from meadowlark import phase_to_gray  # noqa: E402  (the SLM DLL loads only on open)
+
+MASK_DIR = os.path.normpath(os.path.join(_HERE, "..", "..", "scratch", "slm_masks"))
+
+
+def _path(name, mask_dir):
+    if os.path.isfile(name):
+        return name
+    return os.path.join(mask_dir, name if name.endswith(".npy") else name + ".npy")
+
+
+def save_mask(name, arr, mask_dir=MASK_DIR):
+    """Save a full-frame mask: real -> float32 radians, complex -> complex64."""
+    arr = np.asarray(arr)
+    if arr.shape != SLM_SHAPE:
+        raise ValueError(f"mask shape {arr.shape} != SLM {SLM_SHAPE}")
+    os.makedirs(mask_dir, exist_ok=True)
+    path = _path(name, mask_dir)
+    np.save(path, arr.astype(np.complex64 if np.iscomplexobj(arr) else np.float32))
+    return path
+
+
+def load_mask(name, mask_dir=MASK_DIR):
+    """Load a mask by path or by bare name in mask_dir (.npy optional)."""
+    arr = np.load(_path(name, mask_dir), allow_pickle=False)
+    if arr.shape != SLM_SHAPE:
+        raise ValueError(f"{name}: shape {arr.shape} != SLM {SLM_SHAPE}")
+    if not (np.issubdtype(arr.dtype, np.floating) or np.iscomplexobj(arr)):
+        raise ValueError(f"{name}: dtype {arr.dtype}; expected float radians or complex")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError(f"{name}: contains NaN or inf")
+    return arr
+
+
+def compose(masks):
+    """Sum of the real masks (radians); with one complex mask, its Bolduc encoding on that sum."""
+    real = [m for m in masks if not np.iscomplexobj(m)]
+    cplx = [m for m in masks if np.iscomplexobj(m)]
+    if len(cplx) > 1:
+        raise ValueError("at most one complex mask per load")
+    total = np.sum(np.asarray(real, dtype=float), axis=0) if real else np.zeros(SLM_SHAPE)
+    if not cplx:
+        return total
+    if not real:
+        raise ValueError("a complex mask needs a real mask (steering grating) as its carrier")
+    # normalize=False: the generator owns the amplitude scale; |a| > 1 raises
+    return bolduc_phase(cplx[0], carrier=total, normalize=False)
+
+
+def show(slm, names, mask_dir=MASK_DIR):
+    slm.write_phase(compose([load_mask(n, mask_dir) for n in names]))
+    print(f"showing {' + '.join(names)} | LUT {os.path.basename(slm.lut_name())} | "
+          f"{slm.temperature():.1f} °C", flush=True)
+
+
+def _loop(slm, names):
+    """Keep the SLM open: new names show a new set, r re-reads the same files, q quits."""
+    while True:
+        try:
+            line = input("masks> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            return
+        if line == "q":
+            return
+        if line and line != "r":
+            names = line.split()
+        if not line:
+            continue
+        try:
+            show(slm, names)
+        except (OSError, ValueError) as e:  # keep the session (and the last pattern) alive
+            print(f"error: {e}  (previous pattern still shown)", flush=True)
+
+
+def _selftest():
+    import tempfile
+    d = tempfile.mkdtemp()
+    steer = 2 * np.pi * blazed(1 / 8, 0).astype(float) / 1024
+    save_mask("steer_t", steer, d)
+
+    # steering alone reproduces blazed() exactly, after a float32 round trip
+    assert np.array_equal(phase_to_gray(compose([load_mask("steer_t", d)])), blazed(1 / 8, 0))
+
+    # real masks add mod 2π
+    rng = np.random.default_rng(0)
+    data = rng.uniform(0, 2 * np.pi, SLM_SHAPE)
+    save_mask("data_p", data, d)
+    got = phase_to_gray(compose([load_mask("steer_t", d), load_mask("data_p.npy", d)]))
+    assert np.max(np.abs(((got.astype(int) - phase_to_gray(steer + data)) + 512) % 1024 - 512)) <= 1
+
+    # complex mask: Bolduc on the steering carrier; the +1 order carries the field
+    yy, xx = np.indices(SLM_SHAPE)
+    amp = 0.5 + 0.4 * np.cos(2 * np.pi * xx / 400) * np.cos(2 * np.pi * yy / 300)
+    field = amp * np.exp(1j * np.sin(2 * np.pi * (xx + yy) / 500))
+    save_mask("data_c", field, d)
+    psi = compose([load_mask("steer_t", d), load_mask("data_c", d)])
+    assert np.allclose(psi, bolduc_phase(load_mask("data_c", d), carrier=load_mask("steer_t", d),
+                                     normalize=False))
+    rec = first_order_field(psi, period_px=8)
+    ov = abs(np.vdot(field, rec)) / (np.linalg.norm(field) * np.linalg.norm(rec))
+    assert ov > 0.99, ov
+
+    # error paths
+    def raises(fn):
+        try:
+            fn()
+        except ValueError:
+            return True
+        return False
+
+    np.save(os.path.join(d, "bad_shape.npy"), np.zeros((10, 10)))
+    assert raises(lambda: load_mask("bad_shape", d))
+    assert raises(lambda: compose([field, field, steer]))
+    assert raises(lambda: compose([field]))
+    assert raises(lambda: compose([steer, 2 * field]))
+    print(f"selftest passed (complex overlap {ov:.4f})")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    p = argparse.ArgumentParser(description="Show the sum of several masks on the SLM.")
+    p.add_argument("masks", nargs="+", help="mask names in scratch/slm_masks (or paths), or 'selftest'")
+    p.add_argument("--lut", default="default",
+                   help="LUT to load on the SLM (default: $ONN_SLM_LUT, else the factory LUT)")
+    p.add_argument("--hold-file", help="hold until this file exists instead of the prompt (scripted use)")
+    a = p.parse_args()
+
+    if a.masks == ["selftest"]:
+        _selftest()
+        raise SystemExit(0)
+
+    masks = [load_mask(n) for n in a.masks]  # fail before the ~1 min SLM open
+    compose(masks)
+    from meadowlark import MeadowlarkSLM
+    with MeadowlarkSLM(lut=a.lut) as slm:
+        show(slm, a.masks)
+        if a.hold_file:
+            _hold(slm, a.hold_file)
+        else:
+            print("enter mask names to show a new set, r to re-read the same files, q to quit")
+            _loop(slm, a.masks)

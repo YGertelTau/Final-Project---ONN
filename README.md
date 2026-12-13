@@ -28,6 +28,7 @@ To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMA
 | `zelux` | [`tools/zelux`](tools/zelux) | Thorlabs Zelux CS165CU1 camera adapter (raw Bayer frames), `FakeCamera` for tests, and the spot signal with saturation guard that `slm_lut`'s measurement records. |
 | `beam_steer` | [`tools/beam_steer`](tools/beam_steer) | Steers the SLM's 1st order onto a camera target with a blazed grating: scan → affine calibration, damped closed-loop centring, hold. |
 | `slm_lut` | [`tools/slm_lut`](tools/slm_lut) | Custom LUT calibration for the Meadowlark 10-bit SLM (diffractive method, user manual §5). Camera workflow `align` → `measure` → `validate` (orders found automatically, exposure, drift, both orders as cross-check), phase fitting, Meadowlark `.lut` writer, Blink SDK adapter. |
+| `slm_masks` | [`tools/slm_masks`](tools/slm_masks) | Shows several masks on the SLM at once (steering grating + data mask): phases add, a complex mask is Bolduc-encoded on the steering carrier. Interactive prompt keeps the SLM open between loads. |
 
 ## Setup
 

@@ -180,12 +180,29 @@ python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a k
   error if the spot isn't where the calibration expects it, or if it can't get the
   spot within 1 px of the target in 10 steps.
 - `centre` prints the grating it ended on (`fx`, `fy`), so you can show it again later
-  with `show --f FX FY`.
+  with `show --f FX FY`. It also saves it as a mask,
+  `scratch\slm_masks\steer_centre_<YYYYMMDD>.npy`, for `slm_masks`.
 - `--hold` keeps the grating until Enter. `--hold-file PATH` holds until that file
   exists, e.g. `--hold-file scratch\beam_steer\STOP`, then release with
   `New-Item scratch\beam_steer\STOP`. While holding, `centre` releases the camera, so
   you can grab frames meanwhile.
 - `--exposure` sets the camera exposure in µs (default 40, the minimum).
+
+## slm_masks: steering + data mask on the SLM together
+
+```powershell
+python tools\slm_masks\slm_masks.py selftest
+python tools\slm_masks\slm_masks.py steer_centre_20261213                          # steering alone
+python tools\slm_masks\slm_masks.py steer_centre_20261213 data_vortex_20261213     # steering + data
+```
+
+- Masks are full-frame `.npy` files in `scratch\slm_masks\`, given by bare name (or path).
+  Real arrays are phase in radians and are added. One complex array (amplitude ≤ 1) is
+  Bolduc-encoded with the sum of the others as carrier.
+- After showing, the SLM stays open at a `masks>` prompt: type names for a new set, `r` to
+  re-read the same files (after regenerating them), `q` to quit. Saves the ~1 min LUT load.
+- `--hold-file PATH` holds without the prompt, for scripted use.
+- Make masks from Python with `save_mask("data_<what>_<YYYYMMDD>", arr)`.
 
 ---
 

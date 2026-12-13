@@ -61,6 +61,9 @@ python beam_steer.py selftest
   where the 1st order is.
 - `centre` stops with an error if the spot is not within 1 px of the target after 10
   steps (usually a saturated spot), instead of returning an unfinished result.
+- After a successful `centre`, the final grating is saved as a mask,
+  `scratch/slm_masks/steer_centre_<YYYYMMDD>.npy` (or `steer_x<X>y<Y>_…` with `--target`),
+  so [`slm_masks`](../slm_masks) can show it together with a data mask.
 
 ## Python API
 
