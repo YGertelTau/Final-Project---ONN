@@ -25,8 +25,9 @@ BITS = 10
 
 
 class MeadowlarkHDMI(SLM):
-    # slmsuite default: increasing gray decreases phase delay (usual nematic LC).
-    # Not yet checked on our SLM + LUT: see the lens sign test in tools/slm_masks/README.md.
+    # Increasing gray decreases phase delay (slmsuite default).  Provisional: the factory LUT
+    # raises the drive voltage with gray and a nematic LC delays less at higher voltage, but
+    # it is not yet confirmed optically (see tools/slm_masks/README.md, "Sign of the phase").
     _gamma_sign = -1
 
     def __init__(self, lut="default", wav_um=WAV_UM, hw=None, **kwargs):
@@ -65,6 +66,13 @@ def gray_to_phase(gray):
     return MeadowlarkHDMI._gamma_sign * 2 * np.pi * (np.asarray(gray, dtype=float) + 1) / 2**BITS
 
 
-def mask_grid(wav_um=WAV_UM):
-    """The SLM's coordinate grid for toolbox.phase.* / toolbox.imprint, without hardware."""
-    return SimulatedSLM(RESOLUTION, pitch_um=PITCH_UM, wav_um=wav_um, bitdepth=BITS, gpu=False)
+def mask_grid(center_px=None, wav_um=WAV_UM):
+    """
+    The SLM's coordinate grid for toolbox.phase.* / toolbox.imprint, without hardware.
+    center_px: (x, y) SLM pixel for the grid origin, i.e. where lenses and vortices are
+    centred; put it on the beam (default: SLM centre).  Same as slm.set_aperture(center=...).
+    """
+    g = SimulatedSLM(RESOLUTION, pitch_um=PITCH_UM, wav_um=wav_um, bitdepth=BITS, gpu=False)
+    if center_px is not None:
+        g.set_aperture(center=center_px)
+    return g

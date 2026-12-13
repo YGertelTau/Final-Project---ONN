@@ -162,6 +162,9 @@ def _selftest():
     assert raises(lambda: compose([field, field, steer]))
     assert raises(lambda: compose([field]))
     assert raises(lambda: compose([steer, 2 * field]))
+    # |a| = 1 exactly survives the complex64 round trip (float32 rounds it to 1 + 6e-8)
+    save_mask("data_one", np.exp(1j * rng.uniform(0, 2 * np.pi, SLM_SHAPE)), d)
+    compose([steer, load_mask("data_one", d)])
     print(f"selftest passed (complex overlap {ov:.4f})")
 
 

@@ -23,8 +23,8 @@ The repo doesn't convert phase to gray itself. [`MeadowlarkHDMI`](../slm_lut/mea
 wraps our tested `MeadowlarkSLM` as a slmsuite `SLM`, and slmsuite's `set_phase` does the
 wrap and the gray conversion. So any phase from `slmsuite.holography.toolbox` (blaze, lens,
 Laguerre-Gauss, Zernike, holograms) displays correctly. The sign is one setting,
-`MeadowlarkHDMI._gamma_sign`. It is slmsuite's default −1 (gray up = phase delay down) until the
-lens test below confirms or flips it.
+`MeadowlarkHDMI._gamma_sign`: −1, slmsuite's default (gray up = phase delay down). This is
+provisional, see below.
 
 - `gray_to_phase(gray)` is the phase that `set_phase` shows as exactly those gray levels.
   `beam_steer` works in gray, and `centre` saves its grating this way.
@@ -67,7 +67,7 @@ import numpy as np
 from slmsuite.holography import toolbox
 from slm_masks import save_mask, mask_grid
 
-grid = mask_grid()
+grid = mask_grid(center_px=(1329, 524))   # centre on the beam (see below)
 save_mask("data_vortex_20261213", toolbox.phase.laguerre_gaussian(grid, l=1))
 save_mask("lens_f500mm_20261213", toolbox.phase.lens(grid, f=500e3 / grid.wav_um))  # f in units of λ
 
@@ -99,21 +99,45 @@ checked *before* the SLM opens. Then the `masks>` prompt takes:
 A bad file at the prompt prints an error and keeps the previous pattern. Each load prints
 the masks, the LUT and the SLM temperature.
 
-## Sign test (once, on the bench)
+## Centre patterns on the beam
 
-Show a converging lens with focal length equal to the SLM → camera distance (≈ 0.23 m, no
-lens between). If the spot focuses, `_gamma_sign = -1` is right. If it blows up, set
-`_gamma_sign = +1` in `meadowlark_slmsuite.py`. Saved steering masks stay valid because
-`gray_to_phase` follows the setting, but re-save any other masks after flipping.
+slmsuite centres lenses, vortices and Zernikes on the SLM centre (pixel 960, 600). A
+centred pattern like a lens or vortex only does what you expect if it is centred on the
+beam; off-centre, a lens also tilts the beam. In the current (work-in-progress)
+alignment, the beam measured at **(1329, 524)** on 2026-12-13, about 3 mm right of centre.
+That number belongs to this alignment, not to the system:
 
 ```python
-import sys; sys.path[:0] = ["tools/slm_lut"]
-from slmsuite.holography import toolbox
-from meadowlark_slmsuite import MeadowlarkHDMI
-with MeadowlarkHDMI() as slm:
-    slm.set_phase(toolbox.phase.lens(slm, f=0.23e6 / slm.wav_um), settle=True)
-    input("look at the camera, Enter to release")
+grid = mask_grid(center_px=(1329, 524))     # notebooks; on the live SLM: slm.set_aperture(center=(1329, 524))
+save_mask("data_vortex_20261213", toolbox.phase.laguerre_gaussian(grid, l=1))
 ```
+
+The position was measured by showing the steering grating in one 120 px tile at a time
+(flat elsewhere) and taking the weighted centre of the +1 power over the tiles. Measure
+it again whenever the input beam moves.
+
+## Sign of the phase
+
+`MeadowlarkHDMI._gamma_sign = -1` (slmsuite default: gray up means less phase delay). This
+is **provisional**. It's consistent with the hardware (the factory LUT raises the drive
+voltage with gray, and a nematic LC delays less at higher voltage), but not yet confirmed
+optically. A lens test on 2026-12-13 couldn't decide it. In that alignment the camera sat
+at a focus of the steered beam (spot ≈ 6 px rms), where lenses of either sign blur the
+spot alike. Repeat the lens test once the camera is off focus, or use another asymmetric
+test.
+
+## Bench check (2026-12-13, factory LUT, 40 µs)
+
+A snapshot of the work-in-progress setup. It shows that the tool chain works end to end.
+It is not a characterisation of the SLM: alignment, LUT and optics are all still changing.
+
+| test | result |
+|---|---|
+| `steer_centre_<date>` through the loader | spot at (719.0, 538.8), sensor centre within 1.2 px, unsaturated |
+| vortex l=1, phase mask vs complex (Bolduc) mask | same donut in both paths (sum 2050 vs 1961, core dip 0.35 vs 0.63 for the plain spot) |
+| vortex l=2 | larger ring, as expected |
+| complex mask, amplitude 1 | same as the plain grating |
+| +1 power vs amplitude a (Bolduc) | 0.30 / 0.11 / 0.033 at a = 0.75 / 0.5 / 0.25; ideal a² is 0.56 / 0.25 / 0.063. One preliminary run, cause open; see [complex_encoding](../complex_encoding/README.md#limitations). |
 
 ## Lab workflow
 

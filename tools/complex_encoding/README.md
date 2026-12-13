@@ -108,3 +108,10 @@ Simulated overlap |⟨target, recovered⟩| for a smooth random field:
 - `first_order_field` uses an FFT with periodic boundaries. If the grating does not tile the
   frame, the edge leaks a few percent. That is a simulation artifact, not part of the encoding.
 - Efficiency scales with `a²`. Weak amplitudes cost power, and that power goes to the zero order.
+- **Open observation, not yet a conclusion.** One preliminary run on the work-in-progress setup
+  (2026-12-13, factory 635 nm LUT, 633 nm beam, period ≈ 13 px) measured the +1 power relative to
+  `a = 1` as 0.30 / 0.11 / 0.033 / 0.013 at `a` = 0.75 / 0.5 / 0.25 / 0. The ideal is
+  0.56 / 0.25 / 0.063 / 0. The cause is open. The setup (alignment, stray orders, the measurement
+  window) is as likely as the SLM's phase response; a non-linear LUT at 633 nm is one candidate.
+  Repeat it once the optics settle, and with the custom 633 nm LUT, before trusting amplitudes
+  quantitatively.

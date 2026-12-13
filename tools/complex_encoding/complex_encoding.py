@@ -88,7 +88,7 @@ def bolduc_phase(field=None, *, amp=None, phase=None, period_px=None, angle_rad=
         if peak == 0:
             raise ValueError("amplitude is zero everywhere")
         a = a / peak
-    elif a.max() > 1 + 1e-9:
+    elif a.max() > 1 + 1e-6:  # float32 inputs (saved masks) round |a| = 1 up by ~6e-8
         raise ValueError(f"max amplitude {a.max():.4g} > 1 with normalize=False")
     a = np.clip(a, 0.0, 1.0)
 
