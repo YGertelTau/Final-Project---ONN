@@ -37,9 +37,8 @@ for _d in ("zelux", "beam_steer"):
 
 from slm_lut import calibration_pattern, run_calibration, write_raw_csv  # noqa: E402
 from spots import spot_signal, peak_in_windows, SaturationError  # noqa: E402
-from beam_steer import blobs, SteeringCalibration  # noqa: E402
+from beam_steer import blobs, SteeringCalibration, STEERING_CAL  # noqa: E402
 
-STEERING_CAL = os.path.join(REPO, "scratch", "beam_steer", "steering_calibration.json")
 OUT_ROOT = os.path.join(REPO, "scratch", "slm_lut")
 
 DEFAULTS = dict(stripe_px=4, vertical=True, gray_ref=1023, gray_step=1, settle_ms=40,
@@ -178,8 +177,10 @@ def set_roi(cam, loc, verbose=True):
     m = 2 * loc["half"] + 6
     xs = [loc["p0"][0], loc["p1"][0]]
     ys = [loc["p0"][1], loc["p1"][1]]
+    cam.roi = None
+    H, W = cam.shape                            # full sensor
     x0, y0 = int(max(0, min(xs) - m)) & ~1, int(max(0, min(ys) - m)) & ~1
-    x1, y1 = int(max(xs) + m), int(max(ys) + m)
+    x1, y1 = int(min(W - 1, max(xs) + m)), int(min(H - 1, max(ys) + m))
     try:
         cam.roi = (x0, y0, x1, y1)
         r = cam.roi
@@ -535,6 +536,20 @@ def _selftest():
             assert not validate_linearity(v["dg"], v["I1"], "1st")["passed"]
         except ValueError:
             pass
+
+        # +1 order 20 px from the right edge: the ROI stays on the sensor, both orders found
+        class _StrictRoiCam(FakeCamera):         # like the real SDK: off-sensor ROI = error
+            @FakeCamera.roi.setter
+            def roi(self, roi):
+                if roi is not None and (roi[2] >= self._shape[1] or roi[3] >= self._shape[0]):
+                    raise ValueError(f"ROI {roi} outside the sensor")
+                FakeCamera.roi.fset(self, roi)
+        edge = _StrictRoiCam(_fake_optics(slm, p0=(150.0, 120.0), d=(150.0, 4.0)),
+                             shape=(240, 320), exposure_us=1000)
+        loc = locate_orders(slm, edge, {**DEFAULTS, **cfg}, verbose=False)
+        origin = set_roi(edge, loc, verbose=False)
+        x0, y0, x1, y1 = edge.roi
+        assert x1 <= 319 and y1 <= 239 and (x0, y0) == origin and x1 - x0 < 319, edge.roi
 
         # the steering calibration's prediction is used to pick the +1 order
         cal = SteeringCalibration(A=[[1200.0, 0.0], [32.0, 1200.0]], c=[0, 0])

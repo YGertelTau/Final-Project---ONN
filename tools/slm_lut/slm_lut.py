@@ -87,9 +87,10 @@ def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=(1200, 19
     measure_fn  : callable() -> float, reads the detector (photodiode, power meter,
                   camera ROI sum, …).
     gray_step   : ΔG step (1 → 1024 points; 4 → 256 points like Meadowlark's examples).
-    settle_ms   : wait after each pattern before reading.  Write_image returns at once
-                  and HDMI shows a new frame at most every 16.7 ms; Meadowlark's MATLAB
-                  example waits 40 ms.  Measure it with measure_settle().
+    settle_ms   : wait after each pattern before reading.  HDMI shows a new frame at
+                  most every 16.7 ms; Meadowlark's MATLAB example waits 40 ms.  Check it
+                  by comparing two sweeps (measure --settle-ms 40 vs 100): they should
+                  match.  A ~60 ms camera frame can't resolve the settling itself.
     n_avg       : readings averaged per point.
     out_csv     : path for Raw0.csv; None = don't write.
     meta        : dict of extra metadata for the CSV header (wavelength, power, …).
@@ -141,30 +142,6 @@ def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=(1200, 19
     if out_csv is not None:
         write_raw_csv(out_csv, delta_grays, intensities, header)
     return delta_grays, intensities
-
-
-def measure_settle(slm, measure_fn, gray_a=1023, gray_b=0, shape=(1200, 1920),
-                   stripe_px=4, vertical=True, duration_ms=300, pre_ms=500):
-    """
-    Measure the pattern settle time: show grating A, wait pre_ms, switch to grating B
-    and sample measure_fn as fast as it allows for duration_ms.
-
-    Returns (t_ms, intensities): times since write_pattern(B) was called.  The
-    settle time is where the trace reaches its final level; the time resolution is
-    limited by how fast measure_fn is (a power meter may be too slow; prefer a
-    photodiode/scope or a camera with a short exposure).
-    """
-    pat_a = calibration_pattern(gray_a, 1023, shape, stripe_px, vertical)
-    pat_b = calibration_pattern(gray_b, 1023, shape, stripe_px, vertical)
-    slm.write_pattern(pat_a)
-    time.sleep(pre_ms / 1000.0)
-    t, vals = [], []
-    t0 = time.perf_counter()
-    slm.write_pattern(pat_b)
-    while (now := time.perf_counter() - t0) < duration_ms / 1000.0:
-        vals.append(measure_fn())
-        t.append(now * 1000.0)
-    return np.array(t), np.array(vals)
 
 
 def write_raw_csv(path, delta_gray, intensities, header=None):

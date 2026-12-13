@@ -44,9 +44,9 @@ p = A · (fx, fy) + c        p = spot position on the camera (x, y) in pixels
 ## CLI
 
 ```bash
-python beam_steer.py scan   --calib scratch/beam_steer/steering_calibration.json
-python beam_steer.py centre --calib scratch/beam_steer/steering_calibration.json --hold
-python beam_steer.py centre --calib ... --target 400 700 --hold   # other target
+python beam_steer.py scan                                         # -> scratch/beam_steer/steering_calibration.json
+python beam_steer.py centre --hold
+python beam_steer.py centre --target 400 700 --hold               # other target
 python beam_steer.py show   --f -0.10075 0.0633 --hold            # just show a grating
 python beam_steer.py selftest
 ```
@@ -56,16 +56,20 @@ python beam_steer.py selftest
 - `--exposure` sets the camera exposure in µs (default 40, the minimum).
 - Opening the SLM takes ~1 min (LUT load), so every command takes at least that long.
 - The calibration depends on the setup: rerun `scan` whenever the SLM, camera or
-  beam moves. Keep it under `scratch/` (gitignored).
+  beam moves. Its default place is `scratch/beam_steer/steering_calibration.json`
+  (gitignored; `--calib` for another file). `slm_lut` reads it from there to check
+  where the 1st order is.
+- `centre` stops with an error if the spot is not within 1 px of the target after 10
+  steps (usually a saturated spot), instead of returning an unfinished result.
 
 ## Python API
 
 ```python
-from beam_steer import blazed, scan, centre, SteeringCalibration
+from beam_steer import blazed, scan, centre, SteeringCalibration, STEERING_CAL
 
 with MeadowlarkSLM() as slm, ZeluxCamera(exposure_us=40) as cam:
     cal, log = scan(slm, cam)                 # fit p = A·f + c
-    cal.save("steering_calibration.json")
+    cal.save(STEERING_CAL)                   # scratch/beam_steer/steering_calibration.json
     f, pos, hist = centre(slm, cam, cal)      # grating left on the SLM
     # ... measure while the grating is displayed ...
 ```

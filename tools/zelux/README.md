@@ -7,9 +7,10 @@ Camera tooling for the lab's **Thorlabs Zelux CS165CU1** (serial 35287):
 - `zelux.py`: `ZeluxCamera`, a thin adapter around the Thorlabs Scientific Camera SDK
   (software-triggered single frames, exposure/gain/ROI, metadata, safe close), plus
   `FakeCamera` with the same interface for testing without hardware, and Bayer helpers.
-- `spots.py`: find diffraction-order spots, measure the background-subtracted signal
-  of one spot, pick an unsaturated exposure, and `spot_meter()`, which is a ready-made
-  `measure_fn` for [`slm_lut.run_calibration`](../slm_lut).
+- `spots.py`: the background-subtracted signal of one spot (`spot_signal`, with a
+  saturation guard) and the peak pixel in spot windows (`peak_in_windows`). The LUT
+  measurement ([`slm_lut/measure.py`](../slm_lut/measure.py)) uses both. Spot finding
+  is `beam_steer.blobs`.
 
 Tested on the camera on 2026-12-06 (no laser on the sensor yet).
 
@@ -18,7 +19,7 @@ Tested on the camera on 2026-12-06 (no laser on the sensor yet).
 | | |
 |---|---|
 | Model | CS165CU1: **colour** (Bayer RGGB, `FILTER_ARRAY_PHASE.BAYER_RED`, red at (0, 0)) |
-| Sensor | 1440 × 1080, 3.45 µm pixels, 10-bit (0–1023) |
+| Sensor | 1440 × 1080, 3.45 µm pixels, 10-bit; **reads at most 1022** (= saturated) |
 | Exposure | 40 µs … 26.8 s |
 | Gain | 0 … 480 (raw index; `gain_db` converts). Use 0 for measurements. |
 | Hot-pixel correction | Not supported on this model (SDK error 1004) |
@@ -61,26 +62,23 @@ sites (1 in 4 pixels) see the beam. The spot tools use only the red sites by def
 
 ```python
 from zelux import ZeluxCamera
-from spots import find_spots, centroid, spot_signal, spot_meter, auto_exposure
+from spots import spot_signal, peak_in_windows
+from beam_steer import blobs                 # spot finding
 
 with ZeluxCamera(exposure_us=2000) as cam:
     img = cam.snap()                         # uint16 (1080, 1440), raw Bayer
-    spots = find_spots(img, n=3, bayer_phase=cam.bayer_phase)   # [(x, y, peak), …]
-    auto_exposure(cam, spots, target=0.6)    # brightest pixel in the windows ≈ 60 %
-    x1, y1, _ = spots[1]
-    meter = spot_meter(cam, x1, y1, half=10) # () -> background-subtracted signal
-    # with MeadowlarkSLM() as slm, slm.linear_lut():
-    #     run_calibration(slm, meter, out_csv="Raw0.csv", meta=cam.info())
+    found = blobs(img, cam.bayer_phase)      # brightest first: x, y, sum, saturated, edge
+    x, y = found[0]["x"], found[0]["y"]
+    s = spot_signal(img, x, y, half=10, bayer_phase=cam.bayer_phase)  # raises if saturated
+    peak = peak_in_windows(img, [(x, y)], half=10, bayer_phase=cam.bayer_phase)
 ```
 
 - `snap(n_avg)`: one frame, or the float mean of `n_avg` frames.
 - `spot_signal(img, x, y, half)`: sum over the red sites in a (2·half+1)² window, minus
   the median of a ring 1.5–2 × half from the spot. Raises `SaturationError` if any
-  pixel in the window is at full scale (`on_saturation='warn'|'ignore'` to relax).
-  Keep other spots more than 2·half away.
-- `auto_exposure(cam, spots)`: iterates the exposure until the brightest pixel in the
-  spot windows is ≈ `target` × full scale. For a calibration, run it on the pattern
-  where the measured order is brightest.
+  pixel in the window reads ≥ `max_count − 1` (1022: the camera's ceiling), and
+  `on_saturation='warn'|'ignore'` relaxes that. Keep other spots more than 2·half away.
+- Exposure for a LUT sweep is set by `slm_lut/measure.py` (`set_exposure`).
 
 ## Self-test
 
@@ -90,9 +88,9 @@ python spots.py
 ```
 
 Uses `FakeCamera` (Gaussian spots, Bayer response R 1.0 / G 0.08 / B 0.02, dark offset,
-read noise): checks the Bayer masks, spot positions (±2 px) and centroids (< 0.5 px),
-linearity of `spot_signal` with exposure, saturation detection, auto exposure and
-`spot_meter`.
+read noise, ceiling 1022 like the real camera). It checks the Bayer masks, the linearity
+of `spot_signal` with exposure, saturation detection (including a pixel at exactly
+1022) and `peak_in_windows`.
 
 ## Not done yet
 

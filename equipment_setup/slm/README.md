@@ -119,7 +119,7 @@ Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`.
 - **LUT after `Delete_SDK`:** does the controller keep the LUT, or revert? Not documented. Until known, keep the SDK open for the whole session, or use `Store_lut`.
 - **`Store_lut` (decision pending):** storing `slm8125_at635.lut` permanently would make every display path safe, Blink or not. The cost is that a calibration must explicitly load the linear LUT and restore the factory one afterwards. Requires firmware ≥ 1.10; check the return value.
 - **Static-image functions:** the header has `CaptureImage`, `RecallFrame`, `EnableLiveHDMI` and `Resync` ("19x12 only"), and `GetStaticImageSupported=1`. They seem to store frames in the controller, which could help speed and timing. Neither the manual nor `sdk_readme.pdf` documents them, so ask Meadowlark support before relying on them.
-- **Settle time:** measure it by switching between two patterns while recording a photodiode or the camera (`tools/slm_lut` `measure_settle`). Meadowlark's MATLAB example (`sdk/HDMIDiffractiveTest.m`) waits 40 ms ("HDMI card can't load images faster than every 33 ms"); the C++ one and the manual say 10 ms, which is shorter than one HDMI frame.
+- **Settle time:** a ~60 ms camera frame can't resolve it directly; instead compare two LUT sweeps, `slm_lut.py measure --settle-ms 40` and `--settle-ms 100`. Identical curves mean 40 ms is enough (a photodiode on a scope could measure it directly). Meadowlark's MATLAB example (`sdk/HDMIDiffractiveTest.m`) waits 40 ms ("HDMI card can't load images faster than every 33 ms"); the C++ one and the manual say 10 ms, which is shorter than one HDMI frame.
 
 ## Calibration (custom LUT for 633 nm)
 

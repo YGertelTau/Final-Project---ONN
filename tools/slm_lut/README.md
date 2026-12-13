@@ -10,7 +10,7 @@ Three layers:
 
 - **Algorithm** (`slm_lut.py`: `calibration_pattern`, `phase_from_intensity`,
   `build_lut`, `write_lut`, `read_lut`, `read_raw_csv`): pure NumPy/SciPy.
-- **Orchestration** (`slm_lut.py`: `run_calibration`, `measure_settle`): loops over
+- **Orchestration** (`slm_lut.py`: `run_calibration`): loops over
   patterns on any SLM object and any detector callable; no hardware imports.
 - **Hardware adapter** (`meadowlark.py`: `MeadowlarkSLM`): ctypes wrapper of the Blink
   SDK that handles the quirks in [`equipment_setup/slm`](../../equipment_setup/slm/README.md).
@@ -176,7 +176,7 @@ gray (gray 1023 → reference voltage 4092), like the factory LUT.
 ## Python API
 
 ```python
-from slm_lut import (calibration_pattern, run_calibration, measure_settle,
+from slm_lut import (calibration_pattern, run_calibration,
                      read_raw_csv, phase_from_intensity, build_lut, write_lut, read_lut,
                      fit_lut, validate_linearity)
 

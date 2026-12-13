@@ -91,22 +91,23 @@ python tools\complex_encoding\complex_encoding.py selftest
 python tools\zelux\spots.py          # self-test (no hardware)
 ```
 
-Grab one frame, save it, and list the brightest spots (`scratch\` is gitignored):
+Grab one frame, save it, and list the bright spots (`scratch\` is gitignored):
 
 ```powershell
 New-Item -ItemType Directory -Force scratch | Out-Null
 @'
-import sys; sys.path.insert(0, "tools/zelux")
+import sys; sys.path[:0] = ["tools/zelux", "tools/beam_steer"]
 import numpy as np, matplotlib.pyplot as plt
 from zelux import ZeluxCamera, red_plane
-from spots import find_spots
+from beam_steer import blobs
 with ZeluxCamera(exposure_us=40) as cam:      # exposure in microseconds
     img = cam.snap()
     print(cam.info())
 np.save("scratch/frame.npy", img)
 plt.imsave("scratch/frame.png", red_plane(img), cmap="gray", vmin=0, vmax=1023)
 print("max", img.max(), "| saturated pixels", int((img >= 1022).sum()))
-print("spots (x, y, peak):", find_spots(img, n=5))
+for b in blobs(img, cam.bayer_phase)[:5]:
+    print(f"spot at ({b['x']:.1f}, {b['y']:.1f}): sum {b['sum']:.0f}, saturated pixels {b['saturated']}")
 '@ | python -
 ```
 
@@ -140,7 +141,7 @@ Use a LUT in the tools (until it's made the default):
 
 ```powershell
 $env:ONN_SLM_LUT = "C:\Users\molab\Final-Project---ONN\equipment_setup\slm\lut\slm8125_at633.lut"
-python tools\beam_steer\beam_steer.py centre --calib scratch\beam_steer\steering_calibration.json --hold
+python tools\beam_steer\beam_steer.py centre --hold
 Remove-Item Env:ONN_SLM_LUT                         # back to the factory LUT
 python tools\beam_steer\beam_steer.py show --f -0.0602 0.0454 --lut <path> --hold   # one command only
 ```
@@ -167,15 +168,17 @@ with MeadowlarkSLM() as slm:        # loads the default LUT on open
 
 ```powershell
 python tools\beam_steer\beam_steer.py selftest
-python tools\beam_steer\beam_steer.py scan   --calib scratch\beam_steer\steering_calibration.json
-python tools\beam_steer\beam_steer.py centre --calib scratch\beam_steer\steering_calibration.json --hold
-python tools\beam_steer\beam_steer.py centre --calib scratch\beam_steer\steering_calibration.json --target 400 700 --hold
+python tools\beam_steer\beam_steer.py scan
+python tools\beam_steer\beam_steer.py centre --hold
+python tools\beam_steer\beam_steer.py centre --target 400 700 --hold
 python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a known grating, no camera
 ```
 
-- `New-Item -ItemType Directory -Force scratch\beam_steer` once before the first scan.
+- The calibration lives in `scratch\beam_steer\steering_calibration.json` (the default
+  `--calib`; `slm_lut` reads it from there too). `scan` creates the folder.
 - **Rerun `scan`** whenever the SLM, the camera or the beam has moved. `centre` reports an
-  error if the spot isn't where the calibration expects it.
+  error if the spot isn't where the calibration expects it, or if it can't get the
+  spot within 1 px of the target in 10 steps.
 - `centre` prints the grating it ended on (`fx`, `fy`), so you can show it again later
   with `show --f FX FY`.
 - `--hold` keeps the grating until Enter. `--hold-file PATH` holds until that file
@@ -199,5 +202,6 @@ python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a k
 | `Load_lut(...) returned …; controller reports …` | The LUT didn't load. Close Blink; check the file exists. |
 | `need >= 3 detected points to fit … Is the laser on` | No spot on the camera: laser, beam path, or the beam is off the sensor. |
 | `no spot within 150 px of the predicted …` | Laser off, or the setup moved: rerun `scan`. |
+| `not centred after 10 steps …` | Usually a saturated spot (add ND / lower exposure), or the setup moved: rerun `scan`. |
 | `saturated pixel in spot window` | Lower the exposure or add an ND filter. |
 | Program seems frozen right after start | Normal for ~1 min while the SLM loads its LUT. |

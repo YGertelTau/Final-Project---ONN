@@ -276,7 +276,8 @@ class FakeCamera:
         for _ in range(n_avg):
             sig = (self.scene_fn(self._shape) * self._resp)[crop] * self.exposure_us
             img = self.dark + sig + self.read_noise * self._rng.standard_normal(sig.shape)
-            frames.append(np.clip(np.round(img), 0, self.max_count).astype(np.uint16))
+            # the real Zelux tops out at max_count − 1 (1022 for 10 bit)
+            frames.append(np.clip(np.round(img), 0, self.max_count - 1).astype(np.uint16))
         return frames[0] if n_avg == 1 else np.mean(frames, axis=0)
 
     def info(self):

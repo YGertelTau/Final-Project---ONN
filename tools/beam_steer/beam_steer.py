@@ -20,12 +20,22 @@ the LUT).  Camera coordinates are full-sensor pixels.
 """
 
 import json
+import os
+import sys
 import time
 
 import numpy as np
 from scipy import ndimage
 
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if os.path.join(_HERE, "..", "zelux") not in sys.path:
+    sys.path.insert(0, os.path.join(_HERE, "..", "zelux"))
+from zelux import _RED_SITE, red_plane  # noqa: E402  (the camera SDK loads only on open)
+
 SLM_SHAPE = (1200, 1920)
+# default calibration file; slm_lut/measure.py reads the same one
+STEERING_CAL = os.path.normpath(os.path.join(_HERE, "..", "..", "scratch", "beam_steer",
+                                             "steering_calibration.json"))
 
 
 # ---------------------------------------------------------------------------
@@ -51,14 +61,11 @@ def grating_frequency(gray):
 # Blob detection on raw Bayer frames
 # ---------------------------------------------------------------------------
 
-_RED_SITE = {0: (0, 0), 1: (1, 1), 2: (0, 1), 3: (1, 0)}
-
-
 def _red(img, bayer_phase):
+    """Red plane as float, the offset of its first site, and its pixel step."""
     if bayer_phase is None:
         return img.astype(float), (0, 0), 1
-    r0, c0 = _RED_SITE[int(bayer_phase)]
-    return img[r0::2, c0::2].astype(float), (r0, c0), 2
+    return red_plane(img, bayer_phase).astype(float), _RED_SITE[int(bayer_phase)], 2
 
 
 def blobs(img, bayer_phase=0, ref=None, min_signal=50, rel_threshold=0.3, max_count=1023):
@@ -322,7 +329,8 @@ def centre(slm, cam, cal, target=None, tol_px=1.0, gain=0.6, max_iter=10, settle
 
     gain < 1 damps the correction: the measured position of a saturated or clipped
     spot is biased, and full steps overshoot.  Returns (f, position, history); the
-    final grating is left on the SLM.
+    final grating is left on the SLM.  Raises RuntimeError if the spot is not within
+    tol_px after max_iter measurements.
     """
     shape = getattr(slm, "shape", SLM_SHAPE)
     if target is None:
@@ -346,11 +354,11 @@ def centre(slm, cam, cal, target=None, tol_px=1.0, gain=0.6, max_iter=10, settle
             print(f"  iter {it}: f = ({f[0]:+.5f}, {f[1]:+.5f}) -> ({p[0]:.1f}, {p[1]:.1f}), "
                   f"error {np.hypot(*err):.1f} px{', SATURATED' if b['saturated'] else ''}")
         if np.hypot(*err) <= tol_px:
-            break
+            return f, p, hist
         f = f + gain * np.linalg.solve(cal.A, err)
-    else:
-        img = _frame(slm, cam, blazed(*f, shape=shape), settle_s)
-    return f, p, hist
+    raise RuntimeError(f"not centred after {max_iter} steps: last error "
+                       f"{hist[-1]['error_px']:.1f} px at ({p[0]:.1f}, {p[1]:.1f}); the spot may "
+                       "be saturated, or the setup moved (rerun scan)")
 
 
 # ---------------------------------------------------------------------------
@@ -389,8 +397,7 @@ def _fake_optics(slm, A, c, sigma=6.0, flux=12.0, stray=(1300.0, 900.0), w_minus
 
 
 def _selftest():
-    import os, sys, tempfile
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "zelux"))
+    import tempfile
     from zelux import FakeCamera
 
     # pattern round trip
@@ -430,6 +437,14 @@ def _selftest():
         assert np.hypot(*(p - np.array(target))) <= 1.0, (target, hist)
         assert len(hist) <= 6, hist
 
+    # not converging is an error, not a silent result (calibration 5 % off: ~20 px miss)
+    bad = SteeringCalibration(cal.A * 1.05, cal.c)
+    try:
+        centre(slm, cam, bad, target=(400, 700), max_iter=1, settle_s=0, verbose=False)
+        assert False, "should raise when not centred"
+    except RuntimeError as e:
+        assert "not centred" in str(e)
+
     # save / load
     with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "cal.json")
@@ -453,7 +468,6 @@ def _selftest():
 
 def _hold(slm, hold_file):
     """Keep the current pattern on the SLM until Enter / Ctrl+C, or until hold_file exists."""
-    import os
     if hold_file:
         if os.path.exists(hold_file):
             os.remove(hold_file)
@@ -469,14 +483,13 @@ def _hold(slm, hold_file):
 
 if __name__ == "__main__":
     import argparse
-    import os
-    import sys
 
-    here = os.path.dirname(os.path.abspath(__file__))
+    here = _HERE
     p = argparse.ArgumentParser(description="Steer the SLM's 1st order onto the camera.")
     p.add_argument("mode", choices=["scan", "centre", "show", "selftest"])
-    p.add_argument("--calib", default="steering_calibration.json",
-                   help="calibration file written by scan, read by centre")
+    p.add_argument("--calib", default=STEERING_CAL,
+                   help="calibration file written by scan, read by centre "
+                        "(default scratch/beam_steer/steering_calibration.json)")
     p.add_argument("--target", type=float, nargs=2, metavar=("X", "Y"),
                    help="centre: camera target in px (default: sensor centre)")
     p.add_argument("--f", type=float, nargs=2, metavar=("FX", "FY"),
@@ -494,7 +507,6 @@ if __name__ == "__main__":
         raise SystemExit(0)
 
     sys.path.insert(0, os.path.join(here, "..", "slm_lut"))
-    sys.path.insert(0, os.path.join(here, "..", "zelux"))
     from meadowlark import MeadowlarkSLM
 
     if a.mode == "show":
@@ -515,6 +527,7 @@ if __name__ == "__main__":
                 cal, _ = scan(slm, cam)
                 if getattr(cam, "dropped_frames", 0):
                     print(f"note: {cam.dropped_frames} camera frame(s) timed out and were retried")
+                os.makedirs(os.path.dirname(os.path.abspath(a.calib)), exist_ok=True)
                 cal.save(a.calib)
                 print(f"saved {a.calib}")
                 raise SystemExit(0)
