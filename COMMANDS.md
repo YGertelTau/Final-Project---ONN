@@ -202,7 +202,8 @@ python tools\slm_masks\slm_masks.py steer_centre_20261213 data_vortex_20261213  
 - After showing, the SLM stays open at a `masks>` prompt: type names for a new set, `r` to
   re-read the same files (after regenerating them), `q` to quit. Saves the ~1 min LUT load.
 - `--hold-file PATH` holds without the prompt, for scripted use.
-- Make masks from Python with `save_mask("data_<what>_<YYYYMMDD>", arr)`.
+- Make masks from Python with slmsuite's toolbox on `mask_grid()` and `save_mask("data_<what>_<YYYYMMDD>", arr)`.
+  Phases follow slmsuite's convention (see `tools/slm_masks/README.md`).
 
 ---
 

@@ -1,8 +1,10 @@
 """
 Show several masks on the SLM at once, e.g. the steering grating + a data mask.
 
-On a phase-only SLM, superposing masks = adding their phases mod 2π; the LUT then maps
-the sum to voltages once.  Masks are full-frame (1200, 1920) .npy files:
+On a phase-only SLM, superposing masks = adding their phases mod 2π; slmsuite's
+set_phase (via MeadowlarkHDMI) turns the sum into gray once, and the LUT maps gray to
+voltage.  Phases follow slmsuite's convention, so masks made with slmsuite.holography.toolbox
+on mask_grid() display correctly.  Masks are full-frame (1200, 1920) .npy files:
   - real dtype:    phase in radians, added
   - complex dtype: a field (amplitude ≤ 1 + phase).  At most one per load; it is
     Bolduc-encoded with the sum of the real masks (the steering grating) as carrier,
@@ -26,7 +28,7 @@ for _d in ("beam_steer", "slm_lut", "complex_encoding"):
         sys.path.insert(0, os.path.join(_HERE, "..", _d))
 from beam_steer import SLM_SHAPE, _hold, blazed  # noqa: E402
 from complex_encoding import bolduc_phase, first_order_field  # noqa: E402
-from meadowlark import phase_to_gray  # noqa: E402  (the SLM DLL loads only on open)
+from meadowlark_slmsuite import MeadowlarkHDMI, gray_to_phase, mask_grid  # noqa: E402,F401
 
 MASK_DIR = os.path.normpath(os.path.join(_HERE, "..", "..", "scratch", "slm_masks"))
 
@@ -76,7 +78,7 @@ def compose(masks):
 
 
 def show(slm, names, mask_dir=MASK_DIR):
-    slm.write_phase(compose([load_mask(n, mask_dir) for n in names]))
+    slm.set_phase(compose([load_mask(n, mask_dir) for n in names]), settle=False)
     print(f"showing {' + '.join(names)} | LUT {os.path.basename(slm.lut_name())} | "
           f"{slm.temperature():.1f} °C", flush=True)
 
@@ -102,19 +104,37 @@ def _loop(slm, names):
 
 def _selftest():
     import tempfile
+    from beam_steer import grating_frequency
+    from slmsuite.holography import toolbox
+
+    class FakeHW:
+        def write_pattern(self, gray):
+            self.gray = gray.copy()
+
+    hw = FakeHW()
+    slm = MeadowlarkHDMI(hw=hw)
+    shown = lambda phase: (slm.set_phase(phase, settle=False), hw.gray)[1]  # noqa: E731
     d = tempfile.mkdtemp()
-    steer = 2 * np.pi * blazed(1 / 8, 0).astype(float) / 1024
+    steer = gray_to_phase(blazed(1 / 8, 0))       # what beam_steer centre saves
     save_mask("steer_t", steer, d)
 
     # steering alone reproduces blazed() exactly, after a float32 round trip
-    assert np.array_equal(phase_to_gray(compose([load_mask("steer_t", d)])), blazed(1 / 8, 0))
+    assert np.array_equal(shown(compose([load_mask("steer_t", d)])), blazed(1 / 8, 0))
+
+    # a slmsuite blaze shows as a gray ramp of frequency _gamma_sign·f (the convention)
+    f = (-0.10075, 0.0633)
+    vec = toolbox.convert_vector(np.multiply(MeadowlarkHDMI._gamma_sign, f), "freq", "norm",
+                                 hardware=mask_grid())
+    got = grating_frequency(shown(toolbox.phase.blaze(mask_grid(), vec)))
+    assert np.allclose(got, f, atol=1e-4), got
 
     # real masks add mod 2π
     rng = np.random.default_rng(0)
     data = rng.uniform(0, 2 * np.pi, SLM_SHAPE)
     save_mask("data_p", data, d)
-    got = phase_to_gray(compose([load_mask("steer_t", d), load_mask("data_p.npy", d)]))
-    assert np.max(np.abs(((got.astype(int) - phase_to_gray(steer + data)) + 512) % 1024 - 512)) <= 1
+    got = shown(compose([load_mask("steer_t", d), load_mask("data_p.npy", d)])).astype(int)
+    want = shown(steer + data).astype(int)
+    assert np.max(np.abs((got - want + 512) % 1024 - 512)) <= 1
 
     # complex mask: Bolduc on the steering carrier; the +1 order carries the field
     yy, xx = np.indices(SLM_SHAPE)
@@ -124,7 +144,8 @@ def _selftest():
     psi = compose([load_mask("steer_t", d), load_mask("data_c", d)])
     assert np.allclose(psi, bolduc_phase(load_mask("data_c", d), carrier=load_mask("steer_t", d),
                                      normalize=False))
-    rec = first_order_field(psi, period_px=8)
+    # the carrier ramps by _gamma_sign·2π/8 per px, so its +1 order points along ∓x
+    rec = first_order_field(psi, period_px=8, angle_rad=0.0 if MeadowlarkHDMI._gamma_sign > 0 else np.pi)
     ov = abs(np.vdot(field, rec)) / (np.linalg.norm(field) * np.linalg.norm(rec))
     assert ov > 0.99, ov
 
@@ -160,8 +181,7 @@ if __name__ == "__main__":
 
     masks = [load_mask(n) for n in a.masks]  # fail before the ~1 min SLM open
     compose(masks)
-    from meadowlark import MeadowlarkSLM
-    with MeadowlarkSLM(lut=a.lut) as slm:
+    with MeadowlarkHDMI(lut=a.lut) as slm:
         show(slm, a.masks)
         if a.hold_file:
             _hold(slm, a.hold_file)

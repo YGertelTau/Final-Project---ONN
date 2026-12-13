@@ -8,3 +8,4 @@
 numpy
 scipy
 matplotlib
+slmsuite          # phase layer for the SLM (slm_masks, MeadowlarkHDMI)

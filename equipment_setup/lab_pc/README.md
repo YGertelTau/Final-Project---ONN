@@ -149,7 +149,7 @@ These are the points that matter when you write code elsewhere and run it on thi
 - [ ] Move the SLM display directly to the right of the primary monitor.
 - [ ] Decide whether to store the SLM LUT in the controller's permanent memory (`Store_lut`).
 - [ ] Write a custom LUT for **633 nm** (the factory LUT is for 635 nm).
-- [ ] Write a `MeadowlarkHDMI` wrapper for slmsuite (10-bit RGBA, correct SDK signatures).
+- [x] `MeadowlarkHDMI` wrapper for slmsuite: `tools/slm_lut/meadowlark_slmsuite.py` (wraps our `MeadowlarkSLM`).
 - [x] Zelux camera: ThorCam installed, Python adapter in [`tools/zelux`](../../tools/zelux).
 - [ ] Camera: get the VA Imaging model, then install its SDK or GenTL producer and write an slmsuite camera wrapper.
 - [ ] Install the Thorlabs Optical Power Monitor driver; confirm the PM shows up in `pyvisa`.

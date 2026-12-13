@@ -50,3 +50,6 @@ Python 3.10+ recommended.
 - Result files are self-describing: `<tool>_<key-params>.<ext>` (e.g., `sweep_633nm_f200mm.csv`).
 - Each tool has its own `README.md` with theory, usage, and a short writeup for each result file.
 - Throwaway work goes in `scratch/` (not tracked).
+- SLM phases follow slmsuite's convention: patterns come from `slmsuite.holography.toolbox`, displayed
+  through `MeadowlarkHDMI` (`tools/slm_lut/meadowlark_slmsuite.py`). Write our own code only for what
+  slmsuite lacks (hardware adapter, steering calibration, Bolduc encoding).

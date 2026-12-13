@@ -541,10 +541,9 @@ if __name__ == "__main__":
         print(json.dumps(res))
         # the steering mask slm_masks loads; a same-day re-centre overwrites it (latest wins)
         sys.path.insert(0, os.path.join(here, "..", "slm_masks"))
-        from slm_masks import save_mask
+        from slm_masks import gray_to_phase, save_mask
         where = "centre" if a.target is None else f"x{a.target[0]:g}y{a.target[1]:g}"
-        path = save_mask(f"steer_{where}_{time.strftime('%Y%m%d')}",
-                         2 * np.pi * blazed(*f).astype(float) / 1024)
+        path = save_mask(f"steer_{where}_{time.strftime('%Y%m%d')}", gray_to_phase(blazed(*f)))
         print(f"saved steering mask {path}")
         if a.hold or a.hold_file:
             cam.close()          # release the camera for other programs; only the SLM is held

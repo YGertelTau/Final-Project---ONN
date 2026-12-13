@@ -106,7 +106,7 @@ From comparing `sdk/Blink_C_wrapper.h` with actual behaviour, and with slmsuite 
 | slmsuite LUT search | Without an explicit `lut_path`, its file-name filter rejects every LUT and fails. Always pass the path. |
 | Working directory | Load the DLL from the `SDK` folder (`os.add_dll_directory`), because it depends on sibling DLLs and `Preferences.ini`. |
 
-**Plan:** a small `MeadowlarkHDMI` wrapper (slmsuite `SLM` subclass) that calls the SDK correctly and packs 10-bit RGBA.
+**Done:** `MeadowlarkHDMI` (`tools/slm_lut/meadowlark_slmsuite.py`), a slmsuite `SLM` subclass on top of our `MeadowlarkSLM` adapter (correct SDK calls, 10-bit RGBA).
 
 Read-only probe results (2026-12-02): `GetSLMFound=1`, `GetNumCOMsFound=1` (COM3), `Get_Depth=10`, `GetMaxFrameRate=60`, `GetChannel=0`, `GetStaticImageSupported=1`.
 
