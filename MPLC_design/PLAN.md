@@ -1,56 +1,28 @@
-# Plan: resolving the open points of the MPLC design
+# Work plan: building the MPLC system
 
-How to settle the open points in the [design README](README.md): beam size, line spacing and
-distances; the nonlinear (NL) subsystem; the training model; and the input-data encoding.
+The steps from the design in the [design README](README.md) to a working network. The README
+says what the system is, its lab constraints and its open points; this plan says what to do,
+in what order.
 
 *Written 2026-12-10.*
 
 ## Order of work
 
-The points depend on each other, so work through them in this order:
+The steps depend on each other, so work through them in this order:
 
 ```
-0. Inputs        laser, table space, task, data encoding
 1. Geometry      simulation → beam size, spacing, distances, lenses or not
 2. Linear system plain mirror at NL entry: align and check against the simulation
 3. NL subsystem  requirements → shortlist → bench test → response curve
 4. Model         simulation + measured NL → train → calibrate
 ```
 
+**First milestone:** steps 1–2, the system working with a plain mirror at the NL entry (the
+[goal](README.md#goal-and-lab-constraints)).
+
 The distances and beam size (step 1) decide how much detail each SLM mask can carry. That
 decides whether the main path needs lenses, which shapes the NL subsystem (step 3). The NL
 response then goes into the training model (step 4).
-
----
-
-## Step 0: collect the inputs
-
-These numbers drive everything after.
-
-**Primary objective:** a working 3-layer system with a **plain mirror at the NL entry** (steps
-1–2). It must send the light back exactly as the NL subsystem will later. A task and the NL
-subsystem come after that.
-
-- [x] **Laser:** Thorlabs **HRS015B**, stabilized HeNe (see [laser notes](../equipment_setup/laser/README.md)).
-  - 632.99 nm, **>1.2 mW**, TEM00, linear polarization **>1000:1**.
-  - Beam diameter **0.65 mm**, divergence 1.4 mrad. Its Rayleigh range is only ~0.5 m, so over
-    a ~2 m loop it would grow ~4×.
-  - **A beam expander is needed** to reach a ~3 mm beam at the SLM (~5×, for example f = 30 mm →
-    150 mm). Step 1 sets the exact size, and so the magnification.
-  - No polarizer is needed. Set horizontal polarization with a λ/2 (or by rotating the head).
-  - It is destabilized by light reflected back into it, so no surface may send light straight
-    back into the laser. Tilt surfaces slightly, or add an isolator if the lock is unstable.
-  - Backup: NKT SuperK (supercontinuum + VARIA filter). Not used for now.
-- [ ] **Table space:** the longest free path you can fold on the table.
-- [x] **Task:** MNIST digits, 10 classes, as the **first** task. It comes after the mirror
-      system works (step 2).
-- [x] **Input-data encoding:** **written onto SLM region 1.** Region 1 shows *data + layer-1
-      weights*; layers 2 and 3 are fully free to train. No extra hardware.
-  - The SLM is phase-only, so the data enters as a phase pattern.
-  - Data and layer-1 weights sit in the same plane, so they simply add up in phase. With no
-    propagation between them, the layer-1 mask acts on each point separately, and only
-    regions 2 and 3 can mix information across the beam.
-  - The model in step 4 must treat region 1 the same way.
 
 ---
 
@@ -77,7 +49,9 @@ table plane, the PBS, fold mirror and input mirror must sit at least this far fr
 | 1.5° | ≈ 500 mm |
 | 2.0° | ≈ 370 mm |
 
-So one layer's loop (SLM → NL → SLM) is about **2 m of free space**.
+So one layer's loop (SLM → NL → SLM) is about **2 m of free space**. The laser's raw 0.65 mm
+beam has a Rayleigh range of only ~0.5 m, so over 2 m it would grow ~4×: the beam must be
+expanded first.
 
 **Long paths limit how fine the masks can be.** Over a distance z, a mask detail of size δ
 spreads by about z·λ/δ. Allowing a 3 mm beam to spread by at most ~1 mm (into the margin before
@@ -119,11 +93,17 @@ Compare these in the simulation:
 
 A and B can be combined.
 
+**The table (100 × 45 cm) all but rules out C.** At 1.5° the PBS and fold mirror alone sit
+~500 mm from the SLM, half the table length, and each layer's loop needs ~2 m of path. A (or A + B)
+is the realistic choice; the simulation should still confirm it.
+
 - [ ] Choose the option. Update the drawing and the [README](README.md).
 
 ### 1c. Fix the numbers
 
 - [ ] Beam waist at the SLM, region widths and centres, and the line spacing.
+- [ ] Beam expander: magnification and focal lengths for that waist (from 0.65 mm: ~5× for
+      ~3 mm, for example f = 30 mm → 150 mm).
 - [ ] Every distance: SLM → PBS → NL, NL → PBS → fold mirror → SLM, and last NL return → output
       camera.
 - [ ] Output camera distance: the output field and the detector regions must fit the Zelux sensor
@@ -139,6 +119,11 @@ A and B can be combined.
 Put a **plain mirror at the NL entry**. This gives a 3-layer linear network on the same path, so
 everything except the NL element can be checked first.
 
+- [ ] Bring the beam from the shared laser onto our table without disturbing the other setup.
+      Measure the power that arrives.
+- [ ] Set the laser polarization horizontal with a λ/2 (or by rotating the head); no polarizer
+      is needed. Check that no surface sends light straight back into the laser: it breaks the
+      lock. Tilt optics slightly, or add an isolator.
 - [ ] Write a custom 633 nm LUT with [`slm_lut`](../tools/slm_lut).
 - [ ] Align the input onto SLM region 1. Steer each region's +1 order onto its line with
       [`beam_steer`](../tools/beam_steer), using the monitor arm on that line.
@@ -158,8 +143,9 @@ everything except the NL element can be checked first.
 ### 3a. Write down the requirements
 
 - [ ] **Returns light along the line it came in on.**
-- [ ] **Works at the intensity you have:** laser power and beam size from step 1 give the
-      intensity at the NL plane. Write this budget down first.
+- [ ] **Works at the intensity you have:** the power that reaches our table (the laser is
+      shared) and the beam size from step 1 give the intensity at the NL plane. Write this
+      budget down first.
 - [ ] **The three spots act independently:** no cross-talk between lines (watch out for heat
       spreading).
 - [ ] **Response time** suits a static-image task. Slow (ms–s) is acceptable.
@@ -196,6 +182,8 @@ everything except the NL element can be checked first.
 
 - [ ] The model to train against = the step 1 simulation (real distances, apertures, region
       layout) + the measured NL curve from step 3.
+- [ ] Region 1 = data phase + layer-1 phase in one plane (see the
+      [design README](README.md#in-one-paragraph)).
 - [ ] Train offline in PyTorch on that model. Output = the detector regions on the output camera.
 - [ ] Constrain the masks to the useful level of detail found in step 1. The simulation won't
       match the bench if the masks contain finer detail than survives the propagation.
@@ -215,3 +203,4 @@ Fill in as decisions are made.
 | 2026-12-13 | First goal: the 3-layer system with a mirror at the NL entry. | Check everything except the NL element first. |
 | 2026-12-13 | First task: MNIST, 10 classes, after the mirror system works. | Standard benchmark. |
 | 2026-12-13 | Input data written onto SLM region 1, with the layer-1 weights. | No extra hardware or alignment. |
+| 2026-12-13 | Table: 100 × 45 cm; laser off the table, shared with another setup. | Lab space. |

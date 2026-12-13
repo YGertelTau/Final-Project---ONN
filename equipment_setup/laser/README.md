@@ -24,6 +24,8 @@ From the manual's specifications ([`HRS015B/HRS015B manual.pdf`](HRS015B/HRS015B
 
 Notes for the setup:
 
+- **In the lab:** the laser sits off the ONN table and is shared with another setup, so only
+  part of its power reaches us.
 - **Back reflections destabilize the lock.** No surface may send light straight back into the
   laser: tilt optics slightly, or add an isolator.
 - **Polarization:** already linear, so no polarizer is needed. Turn it horizontal for the SLM with

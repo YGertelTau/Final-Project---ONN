@@ -28,6 +28,23 @@ input ─► SLM region 1 ─► NL ─► SLM region 2 ─► NL ─► SLM reg
 Each layer is: **phase mask** (the trainable weights) → **free-space propagation** →
 **nonlinear activation** → free-space propagation to the next plane.
 
+**Input data** is written onto SLM region 1 as a phase pattern (the SLM is phase-only), added to
+the layer-1 weights. They sit in the same plane with no propagation between them, so the layer-1
+mask only changes the phase at each point; mixing across the beam starts with the propagation
+after region 1, and regions 2 and 3 are fully free weights.
+
+## Goal and lab constraints
+
+- **Goal:** first, the whole system working with a **plain mirror at the NL entry**. It must
+  send the light back the same way the NL subsystem will. Then the NL subsystem, then a task.
+- **First task:** MNIST digits, 10 classes.
+- **Table:** **100 × 45 cm** for everything, including the beam expander, input mirrors and
+  cameras.
+- **Laser:** Thorlabs HRS015B (633 nm, >1.2 mW, linear >1000:1, beam 0.65 mm; see
+  [laser notes](../equipment_setup/laser/README.md)). It sits **off our table** and is shared
+  with another setup, so only part of its power reaches us. Its 0.65 mm beam needs a beam
+  expander.
+
 ## Components
 
 | Part (label in drawing) | What it does |
@@ -141,7 +158,10 @@ between beams for those edges.
 
 ## Open points
 
-How to resolve them, step by step: see the **[plan](PLAN.md)**.
+How to resolve them, step by step: see the **[work plan](PLAN.md)**.
+
+- **Laser delivery.** How the beam is brought from the shared laser to our table (beam splitter
+  or flip mirror), and how much power reaches us.
 
 - **NL subsystem.** Its design, its activation function, and whether it contains optics (for
   example imaging) that change the free-space propagation the model must use.
