@@ -32,7 +32,7 @@ Each layer is: **phase mask** (the trainable weights) → **free-space propagati
 
 | Part (label in drawing) | What it does |
 |---|---|
-| **input source** | The laser (633 nm). It must be linearly polarized **horizontally**, along the SLM's liquid-crystal axis (see [SLM notes](../equipment_setup/slm/README.md)). |
+| **input source** | The laser: Thorlabs HRS015B stabilized HeNe, 633 nm, 1.2 mW (see [laser notes](../equipment_setup/laser/README.md)), with a beam expander. The input data is written onto SLM region 1. It must be linearly polarized **horizontally**, along the SLM's liquid-crystal axis (see [SLM notes](../equipment_setup/slm/README.md)). |
 | Two input mirrors | Steer the input onto SLM region 1. Two mirrors give the angle and position adjustments needed to align the beam. The second one sits close to the beams going from the fold mirror to the SLM, so it is a **square frameless mirror**. |
 | **SLM** | Meadowlark 1920×1200 phase-only SLM, split into 3 regions side by side horizontally (all at the same height). Each region shows *layer phase mask + blazed grating*. The grating sends the **+1 order** back along that layer's horizontal line. |
 | **PBS** | Polarizing beam splitter. It **transmits** the horizontally polarized light coming from the SLM toward the NL subsystem. It **reflects** the vertically polarized light coming back, sending it down. This lets the outgoing and returning beams share one line. |
@@ -143,8 +143,6 @@ between beams for those edges.
 
 How to resolve them, step by step: see the **[plan](PLAN.md)**.
 
-- **Input-data encoding.** Where the data enters the beam: written onto SLM region 1, or a
-  separate data mask or DMD on the input path.
 - **NL subsystem.** Its design, its activation function, and whether it contains optics (for
   example imaging) that change the free-space propagation the model must use.
 - **Beam size and distances.** The beam size, the spacing between the three lines, and the

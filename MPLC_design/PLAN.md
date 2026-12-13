@@ -27,16 +27,30 @@ response then goes into the training model (step 4).
 
 These numbers drive everything after.
 
-- [ ] **Laser:** power (mW), output beam diameter, polarization ratio. Is a beam expander or
-      reducer needed?
+**Primary objective:** a working 3-layer system with a **plain mirror at the NL entry** (steps
+1–2). It must send the light back exactly as the NL subsystem will later. A task and the NL
+subsystem come after that.
+
+- [x] **Laser:** Thorlabs **HRS015B**, stabilized HeNe (see [laser notes](../equipment_setup/laser/README.md)).
+  - 632.99 nm, **>1.2 mW**, TEM00, linear polarization **>1000:1**.
+  - Beam diameter **0.65 mm**, divergence 1.4 mrad. Its Rayleigh range is only ~0.5 m, so over
+    a ~2 m loop it would grow ~4×.
+  - **A beam expander is needed** to reach a ~3 mm beam at the SLM (~5×, for example f = 30 mm →
+    150 mm). Step 1 sets the exact size, and so the magnification.
+  - No polarizer is needed. Set horizontal polarization with a λ/2 (or by rotating the head).
+  - It is destabilized by light reflected back into it, so no surface may send light straight
+    back into the laser. Tilt surfaces slightly, or add an isolator if the lock is unstable.
+  - Backup: NKT SuperK (supercontinuum + VARIA filter). Not used for now.
 - [ ] **Table space:** the longest free path you can fold on the table.
-- [ ] **Task:** what data (for example MNIST digits) and how many classes. This sets how much
-      capacity the network needs.
-- [ ] **Input-data encoding (new open point):** where the data enters the beam.
-  - Written onto SLM region 1: region 1 then holds *data + layer-1 weights*, and only 2 layers
-    are fully free to train. This needs no extra hardware.
-  - A separate data mask or a DMD on the input path: all 3 SLM regions stay free for weights.
-    This costs extra hardware and alignment.
+- [x] **Task:** MNIST digits, 10 classes, as the **first** task. It comes after the mirror
+      system works (step 2).
+- [x] **Input-data encoding:** **written onto SLM region 1.** Region 1 shows *data + layer-1
+      weights*; layers 2 and 3 are fully free to train. No extra hardware.
+  - The SLM is phase-only, so the data enters as a phase pattern.
+  - Data and layer-1 weights sit in the same plane, so they simply add up in phase. With no
+    propagation between them, the layer-1 mask acts on each point separately, and only
+    regions 2 and 3 can mix information across the beam.
+  - The model in step 4 must treat region 1 the same way.
 
 ---
 
@@ -197,4 +211,7 @@ Fill in as decisions are made.
 
 | Date | Decision | Why |
 |---|---|---|
-| | | |
+| 2026-12-13 | Laser: HRS015B (633 nm, 1.2 mW, 0.65 mm). Expander to ~3 mm. | The lab's stabilized HeNe. |
+| 2026-12-13 | First goal: the 3-layer system with a mirror at the NL entry. | Check everything except the NL element first. |
+| 2026-12-13 | First task: MNIST, 10 classes, after the mirror system works. | Standard benchmark. |
+| 2026-12-13 | Input data written onto SLM region 1, with the layer-1 weights. | No extra hardware or alignment. |
