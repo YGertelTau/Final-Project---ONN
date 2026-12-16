@@ -8,10 +8,9 @@ Sweeps circular and gaussian irises over a set of cutoffs, for two carriers:
 Saves figures and a summary table to results/ next to this file.
 
 Run from the repo root:
-    python simulation_tools/wavefront_filter/examples/blazed_lowpass.py
+    python notebooks/examples/blazed_lowpass.py
 """
 
-import sys
 from pathlib import Path
 
 import matplotlib
@@ -20,9 +19,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from onn.processing.field import from_amp_phase, grid, tilt  # noqa: E402
+from onn.simulation.systems import circ, filter_H, gauss  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
-from wavefront_filter import lowpass_filter, make_field, phase_gradient  # noqa: E402
 
 SHAPE = (512, 512)
 CUTOFFS = [0.02, 0.05, 0.08, 0.10, 0.20]
@@ -30,6 +30,12 @@ KINDS = ["circular", "gaussian"]
 CARRIERS = {"kx0.08": 0.08, "kx40of512": 40 / 512}
 EDGE_PX = 16  # border width used to separate edge artifacts from the interior
 RESULTS = HERE / "results"
+G = grid(SHAPE, dx_mm=1.0)  # 1 mm "pixels", so cycles/mm here read as cycles/pixel
+
+
+def lowpass_filter(field, cutoff, kind):
+    H = circ(G, cutoff) if kind == "circular" else gauss(G, cutoff)
+    return filter_H(G.with_u(field), H).u
 
 
 def metrics(field_in, field_out):
@@ -123,12 +129,12 @@ def main():
     RESULTS.mkdir(exist_ok=True)
     all_mets = {}
     for tag, kx in CARRIERS.items():
-        field = make_field(np.ones(SHAPE), phase_gradient(SHAPE, kx, 0.0))
+        field = from_amp_phase(G, 1.0, tilt(G, kx)).u
         plot_spectrum(field, kx, tag)
         for kind in KINDS:
             outs, mets = {}, {}
             for c in CUTOFFS:
-                outs[c] = lowpass_filter(field, c, kind=kind)
+                outs[c] = lowpass_filter(field, c, kind)
                 mets[c] = all_mets[(tag, kind, c)] = metrics(field, outs[c])
             plot_sweep(field, outs, mets, kx, kind, tag)
     plot_energy(all_mets)
