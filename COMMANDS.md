@@ -61,19 +61,19 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
 ## fourier_spatial: tilt angle ↔ spot position (x = f·sin θ)
 
 ```powershell
-python tools\fourier_spatial\fourier_spatial.py angle    -f 200 -l 633 --unit deg 0.5 1 1.5   # angles -> mm
-python tools\fourier_spatial\fourier_spatial.py position -f 200 -l 633 --unit deg 5 -5        # mm -> angles
-python tools\fourier_spatial\fourier_spatial.py angle    -f 200 --json 1.5                     # JSON output
-python tools\fourier_spatial\fourier_spatial.py selftest
+python simulation_tools\fourier_spatial\fourier_spatial.py angle    -f 200 -l 633 --unit deg 0.5 1 1.5   # angles -> mm
+python simulation_tools\fourier_spatial\fourier_spatial.py position -f 200 -l 633 --unit deg 5 -5        # mm -> angles
+python simulation_tools\fourier_spatial\fourier_spatial.py angle    -f 200 --json 1.5                     # JSON output
+python simulation_tools\fourier_spatial\fourier_spatial.py selftest
 ```
 
 ## source_placement: which table hole for a beam source at tilt θ
 
 ```powershell
-python tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
-python tools\source_placement\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
-python tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
-python tools\source_placement\source_placement.py selftest
+python simulation_tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
+python simulation_tools\source_placement\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
+python simulation_tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
+python simulation_tools\source_placement\source_placement.py selftest
 ```
 
 `-p` is the hole pitch: 25 (metric table) or 25.4 (imperial). `--off-side/--off-back`:

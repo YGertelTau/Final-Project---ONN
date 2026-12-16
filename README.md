@@ -22,8 +22,8 @@ To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMA
 
 | Tool | Folder | Purpose |
 |---|---|---|
-| `fourier_spatial` | [`tools/fourier_spatial`](tools/fourier_spatial) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
-| `source_placement` | [`tools/source_placement`](tools/source_placement) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
+| `fourier_spatial` | [`simulation_tools/fourier_spatial`](simulation_tools/fourier_spatial) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
+| `source_placement` | [`simulation_tools/source_placement`](simulation_tools/source_placement) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
 | `complex_encoding` | [`tools/complex_encoding`](tools/complex_encoding) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |
 | `zelux` | [`tools/zelux`](tools/zelux) | Thorlabs Zelux CS165CU1 camera adapter (raw Bayer frames), `FakeCamera` for tests, and the spot signal with saturation guard that `slm_lut`'s measurement records. |
 | `beam_steer` | [`tools/beam_steer`](tools/beam_steer) | Steers the SLM's 1st order onto a camera target with a blazed grating: scan → affine calibration, damped closed-loop centring, hold. |

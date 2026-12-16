@@ -1,7 +1,7 @@
 # Fourier Optics Primer — Geometric Mapping vs. Numerical FT
 
 This note covers when the closed-form `x = f · sin(θ)` mapping used by
-[`tools/fourier_spatial`](../../tools/fourier_spatial) is enough, and when
+[`simulation_tools/fourier_spatial`](../../simulation_tools/fourier_spatial) is enough, and when
 you need to actually compute a Fourier transform of the input field.
 
 ## The closed-form result is Fourier optics

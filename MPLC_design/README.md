@@ -121,7 +121,7 @@ drawn. As a result, the incoming and outgoing beams separate slowly: at 1° they
 mirror and the pick-off) are **square frameless mirrors**: with no frame, a mirror's edge can sit
 right next to a beam without clipping it. The path lengths still have to give enough space
 between beams for those edges.
-[`fourier_spatial`](../tools/fourier_spatial) converts angle to position for planning this.
+[`fourier_spatial`](../simulation_tools/fourier_spatial) converts angle to position for planning this.
 
 ## Monitor arm
 
