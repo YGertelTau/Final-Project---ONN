@@ -8,7 +8,8 @@ owner.  Started automatically by --live-view, or by hand in a second PowerShell:
     python tools\\zelux\\live_view.py            # watch scratch/live/latest.npz
     python tools\\zelux\\live_view.py selftest   # no hardware, no window
 
-The red plane is shown on a fixed 0 … max_count scale, so saturation is visible.
+The red plane is auto-scaled per frame (darkest → black, brightest → white), like
+ThorCam; the title gives the true counts: max …/max_count and saturated pixels.
 Close the window (or Ctrl+C) to stop; the window outlives the tool that opened it.
 """
 
@@ -42,7 +43,7 @@ def _title(img, meta):
     parts.append(f"saturated {int((img >= top - 1).sum())}")
     if meta.get("roi") is not None:
         parts.append(f"ROI {tuple(meta['roi'])}")
-    return " | ".join(parts)
+    return " | ".join(parts) + " (auto scale)"
 
 
 def watch(path=LIVE_PATH, poll_s=0.2):
@@ -62,9 +63,10 @@ def watch(path=LIVE_PATH, poll_s=0.2):
             img, meta = got
             if im is None or im.get_array().shape != img.shape:   # first frame or new ROI
                 ax.clear()
-                im = ax.imshow(img, cmap="gray", vmin=0, vmax=meta.get("max_count", 1023))
+                im = ax.imshow(img, cmap="gray")
             else:
                 im.set_data(img)
+            im.set_clim(img.min(), max(img.max(), img.min() + 1))   # +1: blank frame
             ax.set_title(_title(img, meta), fontsize=9)
         plt.pause(poll_s)
 

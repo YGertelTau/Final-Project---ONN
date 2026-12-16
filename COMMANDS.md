@@ -48,8 +48,8 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
 - **Opening the SLM takes about 1 minute** (it loads the LUT). That's normal; the tools
   print `opening the SLM ...` / `loading LUT ... (~30 s)` / `LUT loaded` meanwhile.
 - **See what the camera sees:** add `--live-view` to `beam_steer` (scan/centre) or `slm_lut`
-  (align/measure/validate). A window shows the latest frame (red plane, 0–1023 scale,
-  saturated-pixel count in the title) and stays open after the run.
+  (align/measure/validate). A window shows the latest frame (red plane, auto-scaled;
+  true max count and saturated pixels in the title) and stays open after the run.
 - **A program that holds a grating** (`--hold`) keeps the SLM until you press Enter in
   its window, or until its stop file exists:
   `New-Item scratch\beam_steer\STOP`.
@@ -177,7 +177,7 @@ with MeadowlarkSLM() as slm:        # loads the default LUT on open
 python tools\beam_steer\beam_steer.py selftest
 python tools\beam_steer\beam_steer.py scan
 python tools\beam_steer\beam_steer.py centre --hold
-python tools\beam_steer\beam_steer.py centre --target 400 700 --hold
+python tools\beam_steer\beam_steer.py centre --target 400 700 --hold   # camera px, origin top-left, y down (as in ThorCam)
 python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a known grating, no camera
 ```
 

@@ -107,3 +107,13 @@ process and, after each `snap()`, writes the frame's red plane to `scratch/live/
 only reads that file and never opens the camera: the measuring program stays its only
 owner. To add it to a new tool: a `--live-view` flag passed to `ZeluxCamera(live_view=...)`.
 Any array can be shown the same way with `zelux.publish(img)`.
+The display is auto-scaled per frame (like ThorCam), so a dim frame still looks bright: read
+the true brightness from the title (`max …/1023`, saturated pixels).
+
+## Coordinates
+
+Positions are (x, y) = (column, row) in camera pixels, origin at the **top-left** of the
+image as ThorCam shows it, **y grows down**. This is not our choice: the SDK reads rows out
+from the top (its ROI is upper-left/lower-right corners), and numpy `[row, col]`,
+scipy.ndimage and matplotlib use the same. Every tool, `--target` and the saved JSON files
+(steering calibration, alignment) use it. Which way is physically up depends on the mount.
