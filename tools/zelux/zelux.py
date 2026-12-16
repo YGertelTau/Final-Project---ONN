@@ -15,11 +15,16 @@ Frames are (rows, cols) = (y, x) uint16 arrays holding 10-bit counts (0–1023).
 """
 
 import os
+import subprocess
+import sys
 import time
 
 import numpy as np
 
 THORCAM_DIR = r"C:\Program Files\Thorlabs\Scientific Imaging\ThorCam"
+_HERE = os.path.dirname(os.path.abspath(__file__))
+# latest frame for live_view.py (scratch/ is gitignored)
+LIVE_PATH = os.path.join(_HERE, "..", "..", "scratch", "live", "latest.npz")
 
 # FILTER_ARRAY_PHASE (tl_color_enums) → (row, col) of the RED site in each 2×2 cell
 _RED_SITE = {0: (0, 0),   # BAYER_RED:          R G / G B
@@ -53,6 +58,28 @@ def red_plane(img, phase=0):
 
 
 # ---------------------------------------------------------------------------
+# Live view: the camera owner writes the latest frame to a file; live_view.py only reads it
+# ---------------------------------------------------------------------------
+
+def publish(img, path=LIVE_PATH, **meta):
+    """Write img (+ meta) as the latest frame for live_view.py.  Never raises: a preview
+    must not break a measurement (on Windows the replace fails while the viewer reads)."""
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            np.savez(f, img=np.asarray(img, dtype=np.float32), t=time.time(), **meta)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def start_live_view(path=LIVE_PATH):
+    """Open the viewer window in its own process (it stays open after this program ends)."""
+    return subprocess.Popen([sys.executable, os.path.join(_HERE, "live_view.py"), path])
+
+
+# ---------------------------------------------------------------------------
 # Camera
 # ---------------------------------------------------------------------------
 
@@ -69,10 +96,11 @@ class ZeluxCamera:
                   Always set: ThorCam's last setting persists in the camera.
     roi         : (x0, y0, x1, y1) inclusive pixel corners; None = full sensor.
                   x0, y0 must be even so the Bayer phase is unchanged.
+    live_view   : open the live_view.py window and publish() each snap's red plane to it.
     """
 
     def __init__(self, serial=None, exposure_us=1000, gain=0, black_level=5,
-                 roi=None, dll_dir=THORCAM_DIR):
+                 roi=None, dll_dir=THORCAM_DIR, live_view=False):
         os.add_dll_directory(dll_dir)
         os.environ["PATH"] = dll_dir + os.pathsep + os.environ.get("PATH", "")
         from thorlabs_tsi_sdk.tl_camera import TLCameraSDK
@@ -106,6 +134,10 @@ class ZeluxCamera:
         except Exception:
             self.close()
             raise
+        print(f"camera {self.model} #{self.serial} open", flush=True)
+        self.live_view = live_view
+        if live_view:
+            start_live_view()
 
     # --- settings -------------------------------------------------------
     @property
@@ -198,9 +230,11 @@ class ZeluxCamera:
                     "program) running? It can hold the camera's image stream while this SDK "
                     "still opens the camera.")
             frames.append(np.copy(f.image_buffer).reshape(self.shape))
-        if n_avg == 1:
-            return frames[0]
-        return np.mean(frames, axis=0)
+        img = frames[0] if n_avg == 1 else np.mean(frames, axis=0)
+        if self.live_view:
+            publish(red_plane(img, self.bayer_phase or 0), exposure_us=self.exposure_us,
+                    roi=self.roi, max_count=self.max_count)
+        return img
 
     def info(self):
         """Metadata to store with a measurement."""

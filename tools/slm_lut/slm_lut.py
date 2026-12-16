@@ -75,7 +75,7 @@ def calibration_pattern(gray_var, gray_ref=1023, shape=(1200, 1920), stripe_px=4
 
 def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=(1200, 1920),
                     stripe_px=4, vertical=True, settle_ms=40, n_avg=1,
-                    out_csv=None, meta=None, require_linear_lut=True):
+                    out_csv=None, meta=None, require_linear_lut=True, verbose=False):
     """
     Run the calibration loop and return (delta_gray, intensities).
 
@@ -95,6 +95,7 @@ def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=(1200, 19
     out_csv     : path for Raw0.csv; None = don't write.
     meta        : dict of extra metadata for the CSV header (wavelength, power, …).
     require_linear_lut : refuse to run unless slm.lut_name() contains "linear".
+    verbose     : print progress every 10 % of the sweep.
 
     Returns
     -------
@@ -130,12 +131,16 @@ def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=(1200, 19
     delta_grays = np.arange(0, gray_ref + 1, gray_step, dtype=int)
     intensities = np.empty(len(delta_grays), dtype=float)
     dt = settle_ms / 1000.0
+    n, t0, every = len(delta_grays), time.time(), max(1, len(delta_grays) // 10)
     for i, dg in enumerate(delta_grays):
         pat = calibration_pattern(gray_ref - dg, gray_ref=gray_ref, shape=shape,
                                   stripe_px=stripe_px, vertical=vertical)
         slm.write_pattern(pat)
         time.sleep(dt)
         intensities[i] = np.mean([measure_fn() for _ in range(n_avg)])
+        if verbose and ((i + 1) % every == 0 or i + 1 == n):
+            left = (time.time() - t0) / (i + 1) * (n - i - 1)
+            print(f"  {i + 1}/{n} patterns ({100 * (i + 1) // n} %), ~{left:.0f} s left", flush=True)
 
     if hasattr(slm, "temperature"):
         header["temperature_end_C"] = slm.temperature()
@@ -652,6 +657,8 @@ def _cli():
                                      "(default scratch/slm_lut/<date-time>[_validate])")
     h.add_argument("--hold", action="store_true",
                    help="align: keep the alignment grating on the SLM until Enter")
+    h.add_argument("--live-view", action="store_true",
+                   help="show each camera frame in a separate window (tools/zelux/live_view.py)")
 
     a = p.parse_intermixed_args()
 
@@ -689,9 +696,8 @@ def _cli():
         out_dir = a.out_dir or os.path.join(M.OUT_ROOT, f"{stamp}_validate_"
                                             f"{pathlib.Path(lut_path).stem}")
 
-    print("opening the SLM (loads a LUT, ~30 s) and the camera ...", flush=True)
     try:
-        with MeadowlarkSLM() as slm, ZeluxCamera(exposure_us=a.exposure) as cam:
+        with MeadowlarkSLM() as slm, ZeluxCamera(exposure_us=a.exposure, live_view=a.live_view) as cam:
             if a.mode == "align":
                 loc = M.locate_orders(slm, cam, cfg)
                 M.set_exposure(slm, cam, loc, (0, 0), cfg)
@@ -711,17 +717,13 @@ def _cli():
                     _hold(slm, None)
                 return 0
             if a.mode == "measure":
-                print("loading the linear LUT (~30 s) ...", flush=True)
                 with slm.linear_lut():
                     res = M.measure_sweep(slm, cam, cfg, out_dir=a.out_dir or
                                           os.path.join(M.OUT_ROOT, stamp))
-                    print("restoring the previous LUT (~30 s) ...", flush=True)
             else:
-                print(f"loading {lut_path} (~30 s) ...", flush=True)
                 with slm.using_lut(lut_path):
                     res = M.measure_sweep(slm, cam, cfg, out_dir=out_dir,
                                           require_linear_lut=False)
-                    print("restoring the previous LUT (~30 s) ...", flush=True)
     except (RuntimeError, ValueError, FileNotFoundError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -99,6 +99,7 @@ def locate_orders(slm, cam, cfg, verbose=True):
     coarse variable gray with the most +1 light under the current LUT), predicted /
     offset_px (from the beam_steer calibration, if any), saturated (bool).
     """
+    _say(verbose, "locating the 0th and +1 orders ...")
     cam.roi = None
     settle = max(cfg["settle_ms"], 40) / 1000
     flat_pat = _pattern(slm, cfg["gray_ref"], cfg)          # uniform: ref everywhere
@@ -203,6 +204,7 @@ def set_exposure(slm, cam, loc, origin, cfg, verbose=True):
     brightest, then the exposure that puts the brighter of the two at cfg['target'] of
     full scale.  Adds gray_bright_1st / gray_bright_0th to loc; returns the exposure.
     """
+    _say(verbose, "finding the exposure (coarse sweep) ...")
     settle = cfg["settle_ms"] / 1000
     q0, q1 = _local(loc, origin)
     h = loc["half"]
@@ -303,7 +305,7 @@ def measure_sweep(slm, cam, cfg=None, out_dir=None, require_linear_lut=True, ver
                                      gray_step=cfg["gray_step"], shape=_slm_shape(slm),
                                      stripe_px=cfg["stripe_px"], vertical=cfg["vertical"],
                                      settle_ms=cfg["settle_ms"], n_avg=1,
-                                     require_linear_lut=require_linear_lut)
+                                     require_linear_lut=require_linear_lut, verbose=verbose)
         except SaturationError as e:
             raise RuntimeError(f"{e} during the sweep: the coarse search missed the "
                                "brightest pattern; rerun with a lower --target") from e

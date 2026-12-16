@@ -24,6 +24,7 @@ excluding the primary monitor; the SLM's display name is just 'Display 1'.
 
 import ctypes
 import os
+import time
 
 import numpy as np
 
@@ -57,6 +58,7 @@ class MeadowlarkSLM:
         self._lib = lib
         self._open = False
 
+        print("opening the SLM ...", flush=True)
         lib.Create_SDK()
         self._open = True
         try:
@@ -100,10 +102,13 @@ class MeadowlarkSLM:
     def load_lut(self, path):
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
+        print(f"loading LUT {os.path.basename(path)} (~30 s) ...", flush=True)
+        t0 = time.time()
         rc = self._lib.Load_lut(self.board, os.fspath(path).encode("ascii"))
         loaded = self.lut_name()
         if os.path.basename(loaded).lower() != os.path.basename(path).lower():
             raise RuntimeError(f"Load_lut({path!r}) returned {rc}; controller reports {loaded!r}")
+        print(f"  LUT loaded ({time.time() - t0:.0f} s)", flush=True)
 
     def using_lut(self, path, restore=None):
         """

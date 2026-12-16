@@ -45,7 +45,11 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
   the SLM then can't be opened.
 - **Laser on, beam on the camera**, and an ND filter in front of the camera if you need
   intensities (without one, the spots saturate even at 40 µs).
-- **Opening the SLM takes about 1 minute** (it loads the LUT). That's normal.
+- **Opening the SLM takes about 1 minute** (it loads the LUT). That's normal; the tools
+  print `opening the SLM ...` / `loading LUT ... (~30 s)` / `LUT loaded` meanwhile.
+- **See what the camera sees:** add `--live-view` to `beam_steer` (scan/centre) or `slm_lut`
+  (align/measure/validate). A window shows the latest frame (red plane, 0–1023 scale,
+  saturated-pixel count in the title) and stays open after the run.
 - **A program that holds a grating** (`--hold`) keeps the SLM until you press Enter in
   its window, or until its stop file exists:
   `New-Item scratch\beam_steer\STOP`.
@@ -89,6 +93,8 @@ python tools\complex_encoding\complex_encoding.py selftest
 
 ```powershell
 python tools\zelux\spots.py          # self-test (no hardware)
+python tools\zelux\live_view.py selftest
+python tools\zelux\live_view.py      # live window by hand: shows each frame a --live-view tool takes
 ```
 
 Grab one frame, save it, and list the bright spots (`scratch\` is gitignored):
@@ -135,6 +141,7 @@ python tools\slm_lut\slm_lut.py validate scratch\slm_lut\<date-time>\Raw0.lut   
   - `--settle-ms 100`: check that the settle time is long enough
   - `--horizontal`: stripes the other way, if the +1 order is off the sensor
   - `--target 0.4`: more exposure margin
+  - `--live-view`: show each camera frame in a window
   - `--steering ""`: don't check the +1 position against the beam_steer calibration.
 
 Use a LUT in the tools (until it's made the default):
@@ -187,6 +194,7 @@ python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a k
   `New-Item scratch\beam_steer\STOP`. While holding, `centre` releases the camera, so
   you can grab frames meanwhile.
 - `--exposure` sets the camera exposure in µs (default 40, the minimum).
+- `--live-view` (scan/centre) shows each camera frame in a window.
 
 ## slm_masks: steering + data mask on the SLM together
 

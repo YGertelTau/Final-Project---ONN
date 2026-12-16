@@ -98,3 +98,12 @@ of `spot_signal` with exposure, saturation detection (including a pixel at exact
 - Not wrapped as an slmsuite camera (`slmsuite.hardware.cameras.camera.Camera`). The trigger is
   wavefront correction: then wrap it and use slmsuite's `FourierSLM` for that calibration only
   (see the [SLM README](../../equipment_setup/slm/README.md#slmsuite-what-we-use-what-still-overlaps-when-to-migrate-decided-2026-12-13)).
+
+## Live view
+
+`ZeluxCamera(..., live_view=True)` (a tool's `--live-view`) opens `live_view.py` in its own
+process and, after each `snap()`, writes the frame's red plane to `scratch/live/latest.npz`
+(`publish()`; failures are ignored, so a preview never breaks a measurement). The viewer
+only reads that file and never opens the camera: the measuring program stays its only
+owner. To add it to a new tool: a `--live-view` flag passed to `ZeluxCamera(live_view=...)`.
+Any array can be shown the same way with `zelux.publish(img)`.

@@ -498,6 +498,8 @@ if __name__ == "__main__":
     p.add_argument("--hold", action="store_true",
                    help="centre/show: keep the grating on the SLM until Enter")
     p.add_argument("--hold-file", help="… or until this file exists (for scripted use)")
+    p.add_argument("--live-view", action="store_true",
+                   help="scan/centre: show each camera frame in a separate window")
     p.add_argument("--lut", default="default",
                    help="LUT to load on the SLM (default: $ONN_SLM_LUT, else the factory LUT)")
     a = p.parse_args()
@@ -521,7 +523,7 @@ if __name__ == "__main__":
     from zelux import ZeluxCamera
     if a.mode == "centre" and not os.path.exists(a.calib):
         p.error(f"no calibration file {a.calib}; run scan first")
-    with MeadowlarkSLM(lut=a.lut) as slm, ZeluxCamera(exposure_us=a.exposure) as cam:
+    with MeadowlarkSLM(lut=a.lut) as slm, ZeluxCamera(exposure_us=a.exposure, live_view=a.live_view) as cam:
         try:
             if a.mode == "scan":
                 cal, _ = scan(slm, cam)
