@@ -76,7 +76,10 @@ def publish(img, path=LIVE_PATH, **meta):
 
 def start_live_view(path=LIVE_PATH):
     """Open the viewer window in its own process (it stays open after this program ends)."""
-    return subprocess.Popen([sys.executable, os.path.join(_HERE, "live_view.py"), path])
+    # no inherited stdio: a viewer holding the tool's stdout pipe would hang `tool | grep`
+    return subprocess.Popen([sys.executable, os.path.join(_HERE, "live_view.py"), path],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
 
 
 # ---------------------------------------------------------------------------
