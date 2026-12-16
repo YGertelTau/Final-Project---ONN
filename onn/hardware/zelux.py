@@ -9,7 +9,7 @@ bayer_mask() to select them.
 
 Frames are (rows, cols) = (y, x) uint16 arrays holding 10-bit counts (0–1023).
 
-    from zelux import ZeluxCamera
+    from onn.hardware.zelux import ZeluxCamera
     with ZeluxCamera(exposure_us=2000) as cam:
         img = cam.snap()
 """
@@ -21,41 +21,13 @@ import time
 
 import numpy as np
 
+from onn.paths import SCRATCH
+from onn.processing.spots import bayer_mask, red_plane  # noqa: F401  (red_plane re-exported)
+
 THORCAM_DIR = r"C:\Program Files\Thorlabs\Scientific Imaging\ThorCam"
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # latest frame for live_view.py (scratch/ is gitignored)
-LIVE_PATH = os.path.join(_HERE, "..", "..", "scratch", "live", "latest.npz")
-
-# FILTER_ARRAY_PHASE (tl_color_enums) → (row, col) of the RED site in each 2×2 cell
-_RED_SITE = {0: (0, 0),   # BAYER_RED:          R G / G B
-             1: (1, 1),   # BAYER_BLUE:         B G / G R
-             2: (0, 1),   # GREEN_LEFT_OF_RED:  G R / B G
-             3: (1, 0)}   # GREEN_LEFT_OF_BLUE: G B / R G
-
-
-# ---------------------------------------------------------------------------
-# Bayer helpers (pure numpy)
-# ---------------------------------------------------------------------------
-
-def bayer_mask(shape, color="R", phase=0):
-    """Boolean mask of the sites of one colour ('R', 'G' or 'B') for a Bayer phase."""
-    r0, c0 = _RED_SITE[int(phase)]
-    rows = (np.arange(shape[0])[:, None] - r0) % 2
-    cols = (np.arange(shape[1])[None, :] - c0) % 2
-    if color == "R":
-        return (rows == 0) & (cols == 0)
-    if color == "B":
-        return (rows == 1) & (cols == 1)
-    if color == "G":
-        return rows != cols
-    raise ValueError("color must be 'R', 'G' or 'B'")
-
-
-def red_plane(img, phase=0):
-    """The red sites only, as a half-resolution image (pixel pitch 6.9 µm)."""
-    r0, c0 = _RED_SITE[int(phase)]
-    return img[r0::2, c0::2]
-
+LIVE_PATH = str(SCRATCH / "live" / "latest.npz")
 
 # ---------------------------------------------------------------------------
 # Live view: the camera owner writes the latest frame to a file; live_view.py only reads it

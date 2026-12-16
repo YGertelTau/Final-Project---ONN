@@ -658,27 +658,23 @@ def _cli():
     h.add_argument("--hold", action="store_true",
                    help="align: keep the alignment grating on the SLM until Enter")
     h.add_argument("--live-view", action="store_true",
-                   help="show each camera frame in a separate window (tools/zelux/live_view.py)")
+                   help="show each camera frame in a separate window (onn/hardware/live_view.py)")
 
     a = p.parse_intermixed_args()
 
     if a.mode == "selftest":
         _selftest()
-        here = os.path.dirname(os.path.abspath(__file__))
-        sys.path.insert(0, here)
-        import measure
-        measure._selftest()
+        from onn.hardware import slm_lut_measure
+        slm_lut_measure._selftest()
         return 0
 
     if a.mode == "fit":
         return _cli_fit(p, a, json, pathlib)
 
     # --- hardware modes ---------------------------------------------------
-    here = os.path.dirname(os.path.abspath(__file__))
-    sys.path.insert(0, here)
-    import measure as M
-    from meadowlark import MeadowlarkSLM
-    from zelux import ZeluxCamera
+    from onn.hardware import slm_lut_measure as M
+    from onn.hardware.meadowlark import MeadowlarkSLM
+    from onn.hardware.zelux import ZeluxCamera
 
     cfg = dict(gray_ref=a.gray_ref, stripe_px=a.stripe_px, vertical=not a.horizontal,
                gray_step=a.gray_step, settle_ms=a.settle_ms, exposure_us=a.exposure,
@@ -709,7 +705,7 @@ def _cli():
                     json.dump(loc, f, indent=2)
                 print(f"saved {path}")
                 if a.hold:
-                    from beam_steer import _hold
+                    from onn.hardware.beam_steer import _hold
                     cam.close()
                     slm.write_pattern(M._pattern(slm, loc["gray_bright_1st"], cfg))
                     print(f"showing the stripe grating (variable gray "
@@ -754,7 +750,7 @@ def _cli():
                      {o: (f["dg_at_pi"], f["dg_at_2pi"]) for o, f in fits.items()})
         print(f"plot: {png}")
         if "1st" in fits:
-            print("next, check the new LUT:\n  python tools\\slm_lut\\slm_lut.py validate "
+            print("next, check the new LUT:\n  python onn\\hardware\\slm_lut.py validate "
                   f"{os.path.relpath(os.path.join(out_dir, 'Raw0.lut'))}")
         return 0 if "1st" in fits else 1
 

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "onn"
+version = "0.1.0"
+description = "Optical neural network lab: shared processing, simulation and hardware tools"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "matplotlib"]
+
+[project.optional-dependencies]
+hardware = ["slmsuite"]            # + thorlabs_tsi_sdk from ThorCam (not on PyPI)
+lab = ["slmsuite", "jupyterlab", "ipywidgets", "ipykernel", "pytest"]
+
+[tool.setuptools.packages.find]
+include = ["onn*"]
+
+[tool.pytest.ini_options]
+testpaths = ["onn"]
+python_files = ["*.py"]
+python_functions = ["test_*", "_selftest"]

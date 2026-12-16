@@ -46,9 +46,9 @@ paraxial_error_mm(t, f_mm=200)                          # mm
 
 ## CLI
 ```bash
-python fourier_spatial.py angle    -f 200 [-l 633] [--unit deg|rad|mrad] [--json] 1.5 -1.5 0
-python fourier_spatial.py position -f 200 [-l 633] [--unit deg|rad|mrad] [--json] 5 -5 0
-python fourier_spatial.py selftest
+python onn\processing\fourier_spatial.py angle    -f 200 [-l 633] [--unit deg|rad|mrad] [--json] 1.5 -1.5 0
+python onn\processing\fourier_spatial.py position -f 200 [-l 633] [--unit deg|rad|mrad] [--json] 5 -5 0
+python onn\processing\fourier_spatial.py selftest
 ```
 Each value gives one row: `theta_<unit>`, `x_mm`, `paraxial_error_mm`, plus `fx_per_mm` if
 `-l` is given. With `--json`, the rows are printed as a list of dicts.

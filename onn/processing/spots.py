@@ -1,15 +1,42 @@
 """
-Spot measurement on camera frames: the background-subtracted signal in a window around
-a spot (what slm_lut/measure.py records during a LUT sweep), with a saturation guard.
-Spot finding lives in beam_steer.blobs.
+Spot analysis on camera frames, the same code for real and simulated frames:
+  - Bayer helpers: bayer_mask, red_plane (the Zelux CS165CU1 is a colour sensor)
+  - blobs / nearest_blob: find bright spots (beam_steer, slm_lut_measure)
+  - spot_signal / peak_in_windows: background-subtracted signal in a window around a spot
+    (what slm_lut_measure records during a LUT sweep), with a saturation guard
 
-Work on raw Bayer frames from zelux.ZeluxCamera (or zelux.FakeCamera).  By default only
+Work on raw Bayer frames from onn.hardware.zelux.ZeluxCamera (or FakeCamera).  By default only
 the red sites are used (color='R'), which is right for a red laser.
 """
 
 import numpy as np
+from scipy import ndimage
 
-from zelux import bayer_mask, red_plane
+# FILTER_ARRAY_PHASE (tl_color_enums) → (row, col) of the RED site in each 2×2 cell
+_RED_SITE = {0: (0, 0),   # BAYER_RED:          R G / G B
+             1: (1, 1),   # BAYER_BLUE:         B G / G R
+             2: (0, 1),   # GREEN_LEFT_OF_RED:  G R / B G
+             3: (1, 0)}   # GREEN_LEFT_OF_BLUE: G B / R G
+
+
+def bayer_mask(shape, color="R", phase=0):
+    """Boolean mask of the sites of one colour ('R', 'G' or 'B') for a Bayer phase."""
+    r0, c0 = _RED_SITE[int(phase)]
+    rows = (np.arange(shape[0])[:, None] - r0) % 2
+    cols = (np.arange(shape[1])[None, :] - c0) % 2
+    if color == "R":
+        return (rows == 0) & (cols == 0)
+    if color == "B":
+        return (rows == 1) & (cols == 1)
+    if color == "G":
+        return rows != cols
+    raise ValueError("color must be 'R', 'G' or 'B'")
+
+
+def red_plane(img, phase=0):
+    """The red sites only, as a half-resolution image (pixel pitch 6.9 µm)."""
+    r0, c0 = _RED_SITE[int(phase)]
+    return img[r0::2, c0::2]
 
 
 class SaturationError(RuntimeError):
@@ -70,6 +97,64 @@ def peak_in_windows(img, spots, half=10, bayer_phase=0, color="R"):
 
 
 # ---------------------------------------------------------------------------
+# Blob detection on raw Bayer frames
+# ---------------------------------------------------------------------------
+
+def _red(img, bayer_phase):
+    """Red plane as float, the offset of its first site, and its pixel step."""
+    if bayer_phase is None:
+        return img.astype(float), (0, 0), 1
+    return red_plane(img, bayer_phase).astype(float), _RED_SITE[int(bayer_phase)], 2
+
+
+def blobs(img, bayer_phase=0, ref=None, min_signal=50, rel_threshold=0.3, max_count=1023):
+    """
+    Bright blobs on the red sites, brightest (by summed signal) first.
+
+    ref : optional reference frame; then only light that increased relative to it is
+          considered (difference image), which isolates the order a grating created.
+
+    Each blob is a dict: x, y (signal-weighted centroid, full-sensor px), sum, peak,
+    area (red sites), saturated (red sites at full scale), edge (touches the sensor
+    border: the centroid of a clipped spot is biased).
+    """
+    r, (r0, c0), s = _red(img, bayer_phase)
+    if ref is not None:
+        v = r - _red(ref, bayer_phase)[0]
+    else:
+        v = r - np.median(r)
+    if v.max() < min_signal:
+        return []
+    mask = v > max(min_signal, rel_threshold * v.max())
+    lab, n = ndimage.label(mask)
+    out = []
+    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
+        m = lab[sl] == i
+        w = np.where(m, v[sl], 0.0)
+        tot = w.sum()
+        yy, xx = np.indices(w.shape)
+        cy = (yy * w).sum() / tot + sl[0].start
+        cx = (xx * w).sum() / tot + sl[1].start
+        out.append(dict(x=float(s * cx + c0), y=float(s * cy + r0), sum=float(tot),
+                        peak=float(r[sl][m].max()), area=int(m.sum()),
+                        saturated=int((r[sl][m] >= max_count - 1).sum()),
+                        edge=bool(sl[0].start == 0 or sl[1].start == 0 or
+                                  sl[0].stop == r.shape[0] or sl[1].stop == r.shape[1])))
+    return sorted(out, key=lambda b: -b["sum"])
+
+
+def nearest_blob(found, p, max_dist=None):
+    """The blob closest to p (x, y), or None if none is within max_dist."""
+    if not found:
+        return None
+    d = [np.hypot(b["x"] - p[0], b["y"] - p[1]) for b in found]
+    i = int(np.argmin(d))
+    if max_dist is not None and d[i] > max_dist:
+        return None
+    return found[i]
+
+
+# ---------------------------------------------------------------------------
 # Self-test (no hardware)
 # ---------------------------------------------------------------------------
 
@@ -84,7 +169,7 @@ def _gauss_scene(spots, sigma=4.0):
 
 
 def _selftest():
-    from zelux import FakeCamera
+    from onn.hardware.zelux import FakeCamera
 
     # bayer masks partition the sensor, red plane picks (0,0) for BAYER_RED
     for ph in range(4):

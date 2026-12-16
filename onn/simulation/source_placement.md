@@ -3,7 +3,7 @@
 ## Purpose
 Pick the optical-table hole where a beam source (the last steering mirror) should go, so its
 beam hits the lens strike point at a required tilt θ. Get θ from
-[`fourier_spatial`](../fourier_spatial) (spot position x on the SLM → θ).
+[`fourier_spatial`](../processing/fourier_spatial.md) (spot position x on the SLM → θ).
 
 Two modes:
 - **tol**: the hole nearest to the lens whose angle error is ≤ the tolerance.
@@ -43,9 +43,9 @@ custom searches.
 
 ## CLI
 ```bash
-python source_placement.py tol  1.4325 --tol 0.1 -p 25 [--max-dist 1000] [--off-side 0 --off-back 0] [--unit deg] [--json]
-python source_placement.py dist 1.4325 -d 400 --dist-tol 25 -p 25
-python source_placement.py selftest
+python onn\simulation\source_placement.py tol  1.4325 --tol 0.1 -p 25 [--max-dist 1000] [--off-side 0 --off-back 0] [--unit deg] [--json]
+python onn\simulation\source_placement.py dist 1.4325 -d 400 --dist-tol 25 -p 25
+python onn\simulation\source_placement.py selftest
 ```
 `-p` is the hole pitch: 25 mm on a metric table, 25.4 mm on an imperial one.
 

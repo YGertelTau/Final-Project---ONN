@@ -13,7 +13,7 @@ still waiting on TAU IT (see the [SSH plan](ssh_setup_suggestion.md)).*
   parameters don't fit that loop.
 
 Goal: write and run notebooks from a laptop, have the masks land on the lab PC, and show them
-on the SLM with [`slm_masks`](../../tools/slm_masks).
+on the SLM with [`slm_masks`](../../onn/hardware/slm_masks.md).
 
 ## Two options considered
 
@@ -45,7 +45,7 @@ laptop browser ──(SSH tunnel)──> Jupyter on the lab PC ──save_mask�
 - The Jupyter server runs **on the lab PC**; only the browser runs on the laptop. The kernel
   never touches the SLM, so it doesn't need the console desktop: starting it from SSH is enough.
 - The notebook makes masks with slmsuite's toolbox and `save_mask(...)` (see the
-  [`slm_masks` README](../../tools/slm_masks/README.md#masks-and-naming)). The files land
+  [`slm_masks` README](../../onn/hardware/slm_masks.md#masks-and-naming)). The files land
   directly in the lab PC's `scratch/slm_masks/`.
 - `slm_masks` runs in a console window on the lab PC and holds the SLM as it does today. The
   engineer at the table presses `r` to show the regenerated masks, or types a new set of names.
@@ -62,7 +62,7 @@ laptop browser ──(SSH tunnel)──> Jupyter on the lab PC ──save_mask�
 2. **Masks never go through git.** `scratch/` is gitignored, so `git pull` doesn't touch
    masks, and a running `slm_masks` is not affected by a pull either (it loaded its code at
    start; restart it to pick up new code).
-3. **Logic lives in `tools/*.py`; notebooks set parameters, call functions and plot.** Use
+3. **Logic lives in `onn/**/*.py`; notebooks set parameters, call functions and plot.** Use
    `%load_ext autoreload` + `%autoreload 2` so pulled tool changes apply without restarting
    the kernel.
 4. **Strip notebook outputs before committing** (`nbstripout`, or `jupytext` pairing).
@@ -82,7 +82,7 @@ laptop browser ──(SSH tunnel)──> Jupyter on the lab PC ──save_mask�
 ## Day-to-day workflow
 
 1. Engineer at the table: `beam_steer centre` if needed, then start
-   `python tools\slm_masks\slm_masks.py steer_centre_<date> data_<what>_<date>`.
+   `python onn\hardware\slm_masks.py steer_centre_<date> data_<what>_<date>`.
 2. Remote: `ssh -L 8888:localhost:8888 molab@<lab-pc>`, then in that shell
    `jupyter lab --no-browser --port 8888`, and open the printed `localhost:8888` link on the laptop.
 3. Remote: generate the mask in the notebook and `save_mask("data_<what>_<date>", arr)`.

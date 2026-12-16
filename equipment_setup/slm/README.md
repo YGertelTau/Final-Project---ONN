@@ -106,11 +106,11 @@ From comparing `sdk/Blink_C_wrapper.h` with actual behaviour, and with slmsuite 
 | slmsuite LUT search | Without an explicit `lut_path`, its file-name filter rejects every LUT and fails. Always pass the path. |
 | Working directory | Load the DLL from the `SDK` folder (`os.add_dll_directory`), because it depends on sibling DLLs and `Preferences.ini`. |
 
-**Done:** `MeadowlarkHDMI` (`tools/slm_lut/meadowlark_slmsuite.py`), a slmsuite `SLM` subclass on top of our `MeadowlarkSLM` adapter (correct SDK calls, 10-bit RGBA).
+**Done:** `MeadowlarkHDMI` (`onn/hardware/meadowlark_slmsuite.py`), a slmsuite `SLM` subclass on top of our `MeadowlarkSLM` adapter (correct SDK calls, 10-bit RGBA).
 
 Read-only probe results (2026-12-02): `GetSLMFound=1`, `GetNumCOMsFound=1` (COM3), `Get_Depth=10`, `GetMaxFrameRate=60`, `GetChannel=0`, `GetStaticImageSupported=1`.
 
-Adapter test (2026-12-06, `tools/slm_lut/meadowlark.py`): `GetNumDisplaysFound=1`, `GetLUTFileName` returns the full LUT path, `Write_image` returns 1, temperature 27.5 °C, VCom 2.52 V. LUT switching linear ↔ factory works and is restored after an exception. The optical effect was not checked.
+Adapter test (2026-12-06, `onn/hardware/meadowlark.py`): `GetNumDisplaysFound=1`, `GetLUTFileName` returns the full LUT path, `Write_image` returns 1, temperature 27.5 °C, VCom 2.52 V. LUT switching linear ↔ factory works and is restored after an exception. The optical effect was not checked.
 
 Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`. It shows images in a fullscreen OpenCV window placed right of the primary monitor and uses the SDK only for the LUT and temperature. So a fullscreen window (like slmsuite's `ScreenMirrored`) with the SDK for the LUT also works. Showing plain 8-bit gray that way gives 10-bit value 4g + (g mod 4): an error of at most 3/1024 of 2π, but only 8-bit precision.
 
@@ -146,7 +146,7 @@ Meadowlark's own `sdk/BlinkSdkExample.py` doesn't display through `Write_image`.
 
 ## Calibration (custom LUT for 633 nm)
 
-The in-repo implementation of this procedure is [`tools/slm_lut`](../../tools/slm_lut):
+The in-repo implementation of this procedure is [`onn/hardware/slm_lut.md`](../../onn/hardware/slm_lut.md):
 `slm_lut.py align` → `measure` → `validate`, with the Zelux camera as the detector
 (see its README, "End-to-end workflow").
 It provides the stripe-grating pattern generator, a pluggable measurement loop

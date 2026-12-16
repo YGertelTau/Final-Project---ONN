@@ -68,8 +68,8 @@ capacity. The simulation needs to confirm this and choose a fix.
 
 ### 1a. Build the simulation tool
 
-A new tool, for example `tools/mplc_sim/`, following the repo conventions (its own README,
-units in names, a `results/` folder).
+A new module, for example `onn/simulation/mplc.py` built on `onn.simulation.systems`, following the
+repo conventions (its own `.md` next to it, units in names, a `results/` folder).
 
 - [ ] Angular-spectrum propagation of a complex field: SLM region → NL plane → next SLM region
       → … → output camera.
@@ -124,9 +124,9 @@ everything except the NL element can be checked first.
 - [ ] Set the laser polarization horizontal with a λ/2 (or by rotating the head); no polarizer
       is needed. Check that no surface sends light straight back into the laser: it breaks the
       lock. Tilt optics slightly, or add an isolator.
-- [ ] Write a custom 633 nm LUT with [`slm_lut`](../tools/slm_lut).
+- [ ] Write a custom 633 nm LUT with [`slm_lut`](../onn/hardware/slm_lut.md).
 - [ ] Align the input onto SLM region 1. Steer each region's +1 order onto its line with
-      [`beam_steer`](../tools/beam_steer), using the monitor arm on that line.
+      [`beam_steer`](../onn/hardware/beam_steer.md), using the monitor arm on that line.
 - [ ] Check the polarization round trip. The return must be reflected by the PBS; measure what
       leaks through.
 - [ ] Check the frameless-mirror clearances: no clipping, no light picked up from neighbouring
@@ -170,7 +170,7 @@ everything except the NL element can be checked first.
 ### 3c. Measure, then model
 
 - [ ] Bench-test a candidate. Measure output against input intensity (and phase if possible)
-      with the [`zelux`](../tools/zelux) camera.
+      with the [`zelux`](../onn/hardware/zelux.md) camera.
 - [ ] Fit the response curve as a per-point function f(E). Note how nonlocal and how fast it is.
 - [ ] Put f(E) into the simulation. Check that the network trains well with that **real**
       strength of nonlinearity **before** buying or building the final version.

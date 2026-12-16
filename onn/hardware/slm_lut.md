@@ -16,7 +16,7 @@ Three layers:
   SDK that handles the quirks in [`equipment_setup/slm`](../../equipment_setup/slm/README.md).
   Tested on the SLM on 2026-12-06 (SDK, LUT switching and patterns; the optical
   effect hasn't been checked yet).
-- **Camera measurement** (`measure.py`): the Zelux camera as the detector. It finds
+- **Camera measurement** (`slm_lut_measure.py`): the Zelux camera as the detector. It finds
   the orders (the manual's "Load Alignment"), sets the ROI and exposure, runs the
   sweep, checks power drift, and saves both orders. Used by the `align`, `measure` and
   `validate` commands.
@@ -75,9 +75,9 @@ What the manual (§5) asks for, and which command does it:
   recommends.
 
 ```powershell
-python tools\slm_lut\slm_lut.py align            # optional: where are the orders, which exposure
-python tools\slm_lut\slm_lut.py measure          # ~5 min: 2 LUT loads + 1024 patterns
-python tools\slm_lut\slm_lut.py validate scratch\slm_lut\<date-time>\Raw0.lut   # ~5 min
+python onn\hardware\slm_lut.py align            # optional: where are the orders, which exposure
+python onn\hardware\slm_lut.py measure          # ~5 min: 2 LUT loads + 1024 patterns
+python onn\hardware\slm_lut.py validate scratch\slm_lut\<date-time>\Raw0.lut   # ~5 min
 ```
 
 **What each command does:**
@@ -198,13 +198,13 @@ Meadowlark's examples.
 ## CLI
 
 ```bash
-python slm_lut.py align   [--hold]                       # SLM + camera
-python slm_lut.py measure [--settle-ms 40] [--gray-step 1] [--stripe-px 4] [--horizontal]
+python onn\hardware\slm_lut.py align   [--hold]                       # SLM + camera
+python onn\hardware\slm_lut.py measure [--settle-ms 40] [--gray-step 1] [--stripe-px 4] [--horizontal]
                           [--target 0.5] [--exposure 40] [--no-roi] [--out-dir DIR]
-python slm_lut.py validate LUT [same options]
-python slm_lut.py fit Raw0.csv --order 1st [--compare Raw0_0th.csv] [--out X.lut] [--plot]
-python slm_lut.py fit Raw0.csv --order 0th --smooth 0      # no smoothing
-python slm_lut.py selftest                                 # no hardware
+python onn\hardware\slm_lut.py validate LUT [same options]
+python onn\hardware\slm_lut.py fit Raw0.csv --order 1st [--compare Raw0_0th.csv] [--out X.lut] [--plot]
+python onn\hardware\slm_lut.py fit Raw0.csv --order 0th --smooth 0      # no smoothing
+python onn\hardware\slm_lut.py selftest                                 # no hardware
 ```
 
 - **`fit`** writes the LUT next to the CSV as `<stem>.lut` unless `--out` is given;
@@ -250,7 +250,7 @@ nonlinear phase curve, for both orders. It checks:
 - **Validation:** `validate_linearity` passes a correct LUT and fails the raw linear LUT
   and a LUT that only reaches 1.5π.
 
-It then runs `measure.py`'s test against a simulated SLM with LUT state and a simulated
+It then runs `slm_lut_measure.py`'s test against a simulated SLM with LUT state and a simulated
 camera, with 0th, ±1 and stray spots. That test checks:
 - The orders are found, the exposure is set, and the ROI is reset afterwards.
 - Both orders give the same landmarks, and their LUTs linearise the LC.

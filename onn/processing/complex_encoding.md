@@ -79,7 +79,7 @@ costs about the same.
 
 ## CLI
 ```bash
-python complex_encoding.py selftest
+python onn\processing\complex_encoding.py selftest
 ```
 The selftest checks four things:
 - `sinc⁻¹` is accurate to 1e-12.

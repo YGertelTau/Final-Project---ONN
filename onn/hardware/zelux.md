@@ -9,7 +9,7 @@ Camera tooling for the lab's **Thorlabs Zelux CS165CU1** (serial 35287):
   `FakeCamera` with the same interface for testing without hardware, and Bayer helpers.
 - `spots.py`: the background-subtracted signal of one spot (`spot_signal`, with a
   saturation guard) and the peak pixel in spot windows (`peak_in_windows`). The LUT
-  measurement ([`slm_lut/measure.py`](../slm_lut/measure.py)) uses both. Spot finding
+  measurement ([`slm_lut/slm_lut_measure.py`](slm_lut_measure.py)) uses both. Spot finding
   is `beam_steer.blobs`.
 
 Tested on the camera on 2026-12-06 (no laser on the sensor yet).
@@ -78,13 +78,12 @@ with ZeluxCamera(exposure_us=2000) as cam:
   the median of a ring 1.5–2 × half from the spot. Raises `SaturationError` if any
   pixel in the window reads ≥ `max_count − 1` (1022: the camera's ceiling), and
   `on_saturation='warn'|'ignore'` relaxes that. Keep other spots more than 2·half away.
-- Exposure for a LUT sweep is set by `slm_lut/measure.py` (`set_exposure`).
+- Exposure for a LUT sweep is set by `slm_lut/slm_lut_measure.py` (`set_exposure`).
 
 ## Self-test
 
 ```bash
-cd tools/zelux
-python spots.py
+python onn/processing/spots.py
 ```
 
 Uses `FakeCamera` (Gaussian spots, Bayer response R 1.0 / G 0.08 / B 0.02, dark offset,

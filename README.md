@@ -6,29 +6,42 @@ Tools, analyses, and notes supporting the optical neural network final project
 ## Layout
 
 ```
-tools/            one folder per tool: code + README + results/
-docs/theory/      cross-tool write-ups (Fourier optics primer, etc.)
+onn/                  the Python package (pip install -e .[lab]); one module + one <module>.md per tool
+  processing/         algorithms that run unchanged on simulated or measured data
+                      (fields, Bolduc encoding, spot finding, angle↔position)
+  simulation/         the physics that stands in for the bench: systems H(fx,fy), lenses,
+                      propagation, plotting, simulated SLM/camera
+  hardware/           drivers and lab scripts; each script's simulated test (_selftest) lives in it
+  lab_constants.py    SLM / camera / laser numbers shared by simulation and hardware
+notebooks/            interactive work (JupyterLab): wavefront_lab.ipynb is the starting point
+docs/theory/          cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
-MPLC_design/      planned optical system: drawing, README (light path), PLAN (work plan)
-equipment_setup/  lab hardware reference: lab_pc/ (PC setup, constraints), slm/ (manuals, LUTs, SDK notes), laser/ (HRS015B specs, manuals)
-scratch/          freeform experiments and setup-specific data, e.g. calibrations (gitignored)
-COMMANDS.md       command cheat sheet for running the tools from PowerShell
+MPLC_design/          planned optical system: drawing, README (light path), PLAN (work plan)
+equipment_setup/      lab hardware reference: lab_pc/, slm/, laser/
+scratch/              freeform experiments and setup-specific data, e.g. calibrations (gitignored)
+COMMANDS.md           command cheat sheet for running the tools from PowerShell
 ```
+
+Where new code goes: if the same function should run on a camera frame and on a simulated
+one, it is `processing/`. If it models the optics, it is `simulation/`. If it opens a device,
+it is `hardware/`, with a `_selftest` that drives it against simulated devices. `pytest` runs
+every `_selftest`.
 
 ## Tools
 
 To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMANDS.md)**
 (one section per tool, plus a hardware checklist and troubleshooting).
 
-| Tool | Folder | Purpose |
+| Tool | Docs | Purpose |
 |---|---|---|
-| `fourier_spatial` | [`simulation_tools/fourier_spatial`](simulation_tools/fourier_spatial) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
-| `source_placement` | [`simulation_tools/source_placement`](simulation_tools/source_placement) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
-| `complex_encoding` | [`tools/complex_encoding`](tools/complex_encoding) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |
-| `zelux` | [`tools/zelux`](tools/zelux) | Thorlabs Zelux CS165CU1 camera adapter (raw Bayer frames), `FakeCamera` for tests, and the spot signal with saturation guard that `slm_lut`'s measurement records. |
-| `beam_steer` | [`tools/beam_steer`](tools/beam_steer) | Steers the SLM's 1st order onto a camera target with a blazed grating: scan → affine calibration, damped closed-loop centring, hold. |
-| `slm_lut` | [`tools/slm_lut`](tools/slm_lut) | Custom LUT calibration for the Meadowlark 10-bit SLM (diffractive method, user manual §5). Camera workflow `align` → `measure` → `validate` (orders found automatically, exposure, drift, both orders as cross-check), phase fitting, Meadowlark `.lut` writer, Blink SDK adapter. |
-| `slm_masks` | [`tools/slm_masks`](tools/slm_masks) | Shows several masks on the SLM at once (steering grating + data mask): phases add, a complex mask is Bolduc-encoded on the steering carrier. Interactive prompt keeps the SLM open between loads. |
+| `fourier_spatial` | [`onn/processing/fourier_spatial.md`](onn/processing/fourier_spatial.md) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
+| `source_placement` | [`onn/simulation/source_placement.md`](onn/simulation/source_placement.md) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
+| `complex_encoding` | [`onn/processing/complex_encoding.md`](onn/processing/complex_encoding.md) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |
+| `zelux` | [`onn/hardware/zelux.md`](onn/hardware/zelux.md) | Thorlabs Zelux CS165CU1 camera adapter (raw Bayer frames), `FakeCamera` for tests, and the live-view window. |
+| `spots` | [`onn/processing/spots.py`](onn/processing/spots.py) | Bayer helpers, blob finding and the spot signal with saturation guard; the same code on real and simulated frames. |
+| `beam_steer` | [`onn/hardware/beam_steer.md`](onn/hardware/beam_steer.md) | Steers the SLM's 1st order onto a camera target with a blazed grating: scan → affine calibration, damped closed-loop centring, hold. |
+| `slm_lut` | [`onn/hardware/slm_lut.md`](onn/hardware/slm_lut.md) | Custom LUT calibration for the Meadowlark 10-bit SLM (diffractive method, user manual §5). Camera workflow `align` → `measure` → `validate` (orders found automatically, exposure, drift, both orders as cross-check), phase fitting, Meadowlark `.lut` writer, Blink SDK adapter. |
+| `slm_masks` | [`onn/hardware/slm_masks.md`](onn/hardware/slm_masks.md) | Shows several masks on the SLM at once (steering grating + data mask): phases add, a complex mask is Bolduc-encoded on the steering carrier. Interactive prompt keeps the SLM open between loads. |
 
 ## Setup
 
@@ -38,19 +51,20 @@ python -m venv .venv
 .venv\Scripts\activate
 # macOS / Linux
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -e .[lab]          # or: pip install -r requirements.txt
+pytest                          # every _selftest, no hardware needed
 ```
 
 Python 3.10+ recommended.
 
 ## Conventions
 
-- `snake_case` folders and files; tool folder name matches its main script.
+- `snake_case` modules; each tool's docs sit next to it as `<module>.md`.
 - Units live in identifiers (`wavelength_nm`, `focal_length_mm`, `delta_x_mm`).
 - Result files are self-describing: `<tool>_<key-params>.<ext>` (e.g., `sweep_633nm_f200mm.csv`).
-- Each tool has its own `README.md` with theory, usage, and a short writeup for each result file.
+- Each tool has its own `<module>.md` with theory, usage, and a short writeup for each result file.
 - Throwaway work goes in `scratch/` (not tracked).
 - SLM phases follow slmsuite's convention: patterns come from `slmsuite.holography.toolbox`, displayed
-  through `MeadowlarkHDMI` (`tools/slm_lut/meadowlark_slmsuite.py`). Write our own code only for what
+  through `MeadowlarkHDMI` (`onn/hardware/meadowlark_slmsuite.py`). Write our own code only for what
   slmsuite lacks (hardware adapter, steering calibration, Bolduc encoding). What still overlaps and when
   to migrate calibration to slmsuite: [SLM README](equipment_setup/slm/README.md#slmsuite-what-we-use-what-still-overlaps-when-to-migrate-decided-2026-12-13).

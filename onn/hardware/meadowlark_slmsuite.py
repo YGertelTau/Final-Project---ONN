@@ -6,7 +6,7 @@ so this subclass keeps our tested MeadowlarkSLM for the hardware and lets slmsui
 the rest: set_phase (wrap, sign, gamma LUT, wavefront correction), toolbox patterns and
 toolbox.imprint regions.  Phases everywhere in the repo follow slmsuite's convention.
 
-    from meadowlark_slmsuite import MeadowlarkHDMI, mask_grid, gray_to_phase
+    from onn.hardware.meadowlark_slmsuite import MeadowlarkHDMI, mask_grid, gray_to_phase
     with MeadowlarkHDMI() as slm:                     # loads the default LUT (~30 s)
         slm.set_phase(toolbox.phase.lens(slm, f=...))
     grid = mask_grid()                                # same grid, no hardware (notebooks)
@@ -16,7 +16,7 @@ import numpy as np
 from slmsuite.hardware.slms.simulated import SimulatedSLM
 from slmsuite.hardware.slms.slm import SLM
 
-from meadowlark import MeadowlarkSLM
+from onn.hardware.meadowlark import MeadowlarkSLM
 
 RESOLUTION = (1920, 1200)   # slmsuite (width, height)
 PITCH_UM = (8, 8)
@@ -27,7 +27,7 @@ BITS = 10
 class MeadowlarkHDMI(SLM):
     # Increasing gray decreases phase delay (slmsuite default).  Provisional: the factory LUT
     # raises the drive voltage with gray and a nematic LC delays less at higher voltage, but
-    # it is not yet confirmed optically (see tools/slm_masks/README.md, "Sign of the phase").
+    # it is not yet confirmed optically (see onn/hardware/slm_masks.md, "Sign of the phase").
     _gamma_sign = -1
 
     def __init__(self, lut="default", wav_um=WAV_UM, hw=None, **kwargs):

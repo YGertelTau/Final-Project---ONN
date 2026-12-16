@@ -30,6 +30,13 @@ cd C:\Users\molab\Final-Project---ONN
 $env:PYTHONUTF8 = "1"             # otherwise help texts with θ, µ, ° crash the console
 ```
 
+**Once after the 2026-12 reorganization** (the tools became the `onn` package), with the venv
+active. Without it, every tool fails with `No module named 'onn'`:
+
+```powershell
+uv pip install -e .               # or: python -m pip install -e .
+```
+
 Without activating, write `.\.venv\Scripts\python.exe` wherever this page says `python`.
 Optional: turn off the Store placeholder in **Settings → Apps → Advanced app settings →
 App execution aliases** (*python.exe*, *python3.exe*), so a missing venv gives a clear
@@ -61,19 +68,19 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
 ## fourier_spatial: tilt angle ↔ spot position (x = f·sin θ)
 
 ```powershell
-python simulation_tools\fourier_spatial\fourier_spatial.py angle    -f 200 -l 633 --unit deg 0.5 1 1.5   # angles -> mm
-python simulation_tools\fourier_spatial\fourier_spatial.py position -f 200 -l 633 --unit deg 5 -5        # mm -> angles
-python simulation_tools\fourier_spatial\fourier_spatial.py angle    -f 200 --json 1.5                     # JSON output
-python simulation_tools\fourier_spatial\fourier_spatial.py selftest
+python onn\processing\fourier_spatial.py angle    -f 200 -l 633 --unit deg 0.5 1 1.5   # angles -> mm
+python onn\processing\fourier_spatial.py position -f 200 -l 633 --unit deg 5 -5        # mm -> angles
+python onn\processing\fourier_spatial.py angle    -f 200 --json 1.5                     # JSON output
+python onn\processing\fourier_spatial.py selftest
 ```
 
 ## source_placement: which table hole for a beam source at tilt θ
 
 ```powershell
-python simulation_tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
-python simulation_tools\source_placement\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
-python simulation_tools\source_placement\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
-python simulation_tools\source_placement\source_placement.py selftest
+python onn\simulation\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
+python onn\simulation\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
+python onn\simulation\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
+python onn\simulation\source_placement.py selftest
 ```
 
 `-p` is the hole pitch: 25 (metric table) or 25.4 (imperial). `--off-side/--off-back`:
@@ -86,15 +93,15 @@ Always read `angle_error_deg`: small angles need long distances on a 25 mm grid.
 API only (import it from Python). From the shell, just the self-test:
 
 ```powershell
-python tools\complex_encoding\complex_encoding.py selftest
+python onn\processing\complex_encoding.py selftest
 ```
 
 ## zelux: the Thorlabs camera
 
 ```powershell
-python tools\zelux\spots.py          # self-test (no hardware)
-python tools\zelux\live_view.py selftest
-python tools\zelux\live_view.py      # live window by hand: shows each frame a --live-view tool takes
+python onn\processing\spots.py          # self-test (no hardware)
+python onn\hardware\live_view.py selftest
+python onn\hardware\live_view.py      # live window by hand: shows each frame a --live-view tool takes
 ```
 
 Grab one frame, save it, and list the bright spots (`scratch\` is gitignored):
@@ -102,10 +109,9 @@ Grab one frame, save it, and list the bright spots (`scratch\` is gitignored):
 ```powershell
 New-Item -ItemType Directory -Force scratch | Out-Null
 @'
-import sys; sys.path[:0] = ["tools/zelux", "tools/beam_steer"]
 import numpy as np, matplotlib.pyplot as plt
-from zelux import ZeluxCamera, red_plane
-from beam_steer import blobs
+from onn.hardware.zelux import ZeluxCamera
+from onn.processing.spots import blobs, red_plane
 with ZeluxCamera(exposure_us=40) as cam:      # exposure in microseconds
     img = cam.snap()
     print(cam.info())
@@ -127,10 +133,10 @@ grating on the sensor. Every step switches LUTs (~30 s each) and puts the previo
 back afterwards.
 
 ```powershell
-python tools\slm_lut\slm_lut.py align                # where are the 0th / +1 orders, which exposure
-python tools\slm_lut\slm_lut.py align --hold         # ... and keep the grating up (Enter releases)
-python tools\slm_lut\slm_lut.py measure              # ~5 min: sweep under the linear LUT, fit both orders
-python tools\slm_lut\slm_lut.py validate scratch\slm_lut\<date-time>\Raw0.lut   # ~5 min: is it linear?
+python onn\hardware\slm_lut.py align                # where are the 0th / +1 orders, which exposure
+python onn\hardware\slm_lut.py align --hold         # ... and keep the grating up (Enter releases)
+python onn\hardware\slm_lut.py measure              # ~5 min: sweep under the linear LUT, fit both orders
+python onn\hardware\slm_lut.py validate scratch\slm_lut\<date-time>\Raw0.lut   # ~5 min: is it linear?
 ```
 
 - **`measure`** prints the folder it wrote: `Raw0.csv` / `Raw0_0th.csv` (raw), `Raw0.lut`
@@ -148,24 +154,23 @@ Use a LUT in the tools (until it's made the default):
 
 ```powershell
 $env:ONN_SLM_LUT = "C:\Users\molab\Final-Project---ONN\equipment_setup\slm\lut\slm8125_at633.lut"
-python tools\beam_steer\beam_steer.py centre --hold
+python onn\hardware\beam_steer.py centre --hold
 Remove-Item Env:ONN_SLM_LUT                         # back to the factory LUT
-python tools\beam_steer\beam_steer.py show --f -0.0602 0.0454 --lut <path> --hold   # one command only
+python onn\hardware\beam_steer.py show --f -0.0602 0.0454 --lut <path> --hold   # one command only
 ```
 
 Refit or compare without hardware:
 
 ```powershell
-python tools\slm_lut\slm_lut.py fit scratch\slm_lut\<date-time>\Raw0.csv --order 1st --compare scratch\slm_lut\<date-time>\Raw0_0th.csv --plot
-python tools\slm_lut\slm_lut.py selftest
+python onn\hardware\slm_lut.py fit scratch\slm_lut\<date-time>\Raw0.csv --order 1st --compare scratch\slm_lut\<date-time>\Raw0_0th.csv --plot
+python onn\hardware\slm_lut.py selftest
 ```
 
 Check which LUT the SLM has loaded (prints the LUT path, temperature; takes ~1 min):
 
 ```powershell
 @'
-import sys; sys.path.insert(0, "tools/slm_lut")
-from meadowlark import MeadowlarkSLM
+from onn.hardware.meadowlark import MeadowlarkSLM
 with MeadowlarkSLM() as slm:        # loads the default LUT on open
     print(slm.lut_name(), slm.temperature())
 '@ | python -
@@ -174,11 +179,11 @@ with MeadowlarkSLM() as slm:        # loads the default LUT on open
 ## beam_steer: steer the 1st order onto the camera
 
 ```powershell
-python tools\beam_steer\beam_steer.py selftest
-python tools\beam_steer\beam_steer.py scan
-python tools\beam_steer\beam_steer.py centre --hold
-python tools\beam_steer\beam_steer.py centre --target 400 700 --hold   # camera px, origin top-left, y down (as in ThorCam)
-python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a known grating, no camera
+python onn\hardware\beam_steer.py selftest
+python onn\hardware\beam_steer.py scan
+python onn\hardware\beam_steer.py centre --hold
+python onn\hardware\beam_steer.py centre --target 400 700 --hold   # camera px, origin top-left, y down (as in ThorCam)
+python onn\hardware\beam_steer.py show   --f -0.0602 0.0454 --hold     # a known grating, no camera
 ```
 
 - The calibration lives in `scratch\beam_steer\steering_calibration.json` (the default
@@ -199,9 +204,9 @@ python tools\beam_steer\beam_steer.py show   --f -0.0602 0.0454 --hold     # a k
 ## slm_masks: steering + data mask on the SLM together
 
 ```powershell
-python tools\slm_masks\slm_masks.py selftest
-python tools\slm_masks\slm_masks.py steer_centre_20261213                          # steering alone
-python tools\slm_masks\slm_masks.py steer_centre_20261213 data_vortex_20261213     # steering + data
+python onn\hardware\slm_masks.py selftest
+python onn\hardware\slm_masks.py steer_centre_20261213                          # steering alone
+python onn\hardware\slm_masks.py steer_centre_20261213 data_vortex_20261213     # steering + data
 ```
 
 - Masks are full-frame `.npy` files in `scratch\slm_masks\`, given by bare name (or path).
@@ -211,7 +216,7 @@ python tools\slm_masks\slm_masks.py steer_centre_20261213 data_vortex_20261213  
   re-read the same files (after regenerating them), `q` to quit. Saves the ~1 min LUT load.
 - `--hold-file PATH` holds without the prompt, for scripted use.
 - Make masks from Python with slmsuite's toolbox on `mask_grid()` and `save_mask("data_<what>_<YYYYMMDD>", arr)`.
-  Phases follow slmsuite's convention (see `tools/slm_masks/README.md`).
+  Phases follow slmsuite's convention (see `onn/hardware/slm_masks.md`).
 
 ---
 

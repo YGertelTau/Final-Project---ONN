@@ -23,23 +23,16 @@ Use through the CLI:  python slm_lut.py align | measure | validate LUT
 
 import json
 import os
-import sys
 import time
 
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
-for _d in ("zelux", "beam_steer"):
-    _p = os.path.join(HERE, "..", _d)
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+from onn.hardware.beam_steer import SteeringCalibration, STEERING_CAL
+from onn.hardware.slm_lut import calibration_pattern, run_calibration, write_raw_csv
+from onn.paths import SCRATCH
+from onn.processing.spots import blobs, spot_signal, peak_in_windows, SaturationError
 
-from slm_lut import calibration_pattern, run_calibration, write_raw_csv  # noqa: E402
-from spots import spot_signal, peak_in_windows, SaturationError  # noqa: E402
-from beam_steer import blobs, SteeringCalibration, STEERING_CAL  # noqa: E402
-
-OUT_ROOT = os.path.join(REPO, "scratch", "slm_lut")
+OUT_ROOT = str(SCRATCH / "slm_lut")
 
 DEFAULTS = dict(stripe_px=4, vertical=True, gray_ref=1023, gray_step=1, settle_ms=40,
                 n_avg=1, wavelength_nm=633, exposure_us=40, min_exposure_us=40,
@@ -410,7 +403,7 @@ def plot_validation(results, path, title):
 
 def _ideal_lut():
     """The exact linearising LUT for slm_lut's synthetic LC (stands in for 'factory')."""
-    from slm_lut import _lc_phase
+    from onn.hardware.slm_lut import _lc_phase
     V = np.linspace(0, 4092, 40001)
     rel = _lc_phase(V) - _lc_phase(4092.0)               # decreasing in V
     target = 2 * np.pi * (1 - np.arange(1024) / 1023)
@@ -434,7 +427,7 @@ class _FakeLutSLM:
         return 27.5
 
     def load_lut(self, path):
-        from slm_lut import read_lut
+        from onn.hardware.slm_lut import read_lut
         base = os.path.basename(path)
         if base == self.FACTORY:
             self.volts = _ideal_lut()
@@ -470,7 +463,7 @@ def _fake_optics(slm, stripe_px=4, p0=(90.0, 120.0), d=(150.0, 4.0), sigma=3.0,
     """Scene: 0th order at p0, ±1 at p0 ± d (−1 off the left edge), fixed stray spot.
     The LC phase difference between the stripes follows slm_lut's synthetic LC under
     the SLM's current LUT.  flux: counts/µs at the 0th-order peak with a flat SLM."""
-    from slm_lut import _lc_phase
+    from onn.hardware.slm_lut import _lc_phase
 
     def scene(shape):
         pat = slm.pattern
@@ -491,8 +484,8 @@ def _fake_optics(slm, stripe_px=4, p0=(90.0, 120.0), d=(150.0, 4.0), sigma=3.0,
 
 def _selftest():
     import tempfile
-    from zelux import FakeCamera
-    from slm_lut import (fit_lut, read_raw_csv, write_lut, validate_linearity,
+    from onn.hardware.zelux import FakeCamera
+    from onn.hardware.slm_lut import (fit_lut, read_raw_csv, write_lut, validate_linearity,
                          _lut_phase_error)
 
     cfg = dict(settle_ms=0, min_exposure_us=1, exposure_us=1000, steering=None)

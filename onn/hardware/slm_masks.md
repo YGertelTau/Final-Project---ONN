@@ -3,7 +3,7 @@
 ## Purpose
 
 Show several masks on the SLM **at the same time**: typically the steering grating that
-[`beam_steer centre`](../beam_steer) found, plus a mask that encodes data onto the
+[`beam_steer centre`](beam_steer.md) found, plus a mask that encodes data onto the
 wavefront. The SLM stays open at a prompt, so you can swap or regenerate masks without
 the ~1 min LUT load each time.
 
@@ -19,7 +19,7 @@ pattern once, so it works independently of which masks you combine.
 
 ## Convention: phases follow slmsuite
 
-The repo doesn't convert phase to gray itself. [`MeadowlarkHDMI`](../slm_lut/meadowlark_slmsuite.py)
+The repo doesn't convert phase to gray itself. [`MeadowlarkHDMI`](meadowlark_slmsuite.py)
 wraps our tested `MeadowlarkSLM` as a slmsuite `SLM`, and slmsuite's `set_phase` does the
 wrap and the gray conversion. So any phase from `slmsuite.holography.toolbox` (blaze, lens,
 Laguerre-Gauss, Zernike, holograms) displays correctly. The sign is one setting,
@@ -35,7 +35,7 @@ New patterns come from slmsuite's toolbox. Repo code covers only what slmsuite l
 hardware adapter, the steering calibration and the Bolduc encoding.
 
 **Exception: complex (amplitude) data.** A phase-only SLM shows amplitude through the
-Bolduc encoding ([`complex_encoding`](../complex_encoding)), which needs a grating
+Bolduc encoding ([`complex_encoding`](../processing/complex_encoding.md)), which needs a grating
 *inside* the encoding: `Ψ = M·mod(F + carrier, 2π)`. The steering grating serves as that
 carrier, and the field appears in the steered +1 order. Adding a grating on top of a
 Bolduc pattern would be wrong, so the tool decides by the file's dtype:
@@ -62,10 +62,9 @@ since they depend on the setup). They're named `<kind>_<what>_<YYYYMMDD>.npy`:
 Make them from a notebook or script:
 
 ```python
-import sys; sys.path.insert(0, "../tools/slm_masks")   # relative to the notebook
 import numpy as np
 from slmsuite.holography import toolbox
-from slm_masks import save_mask, mask_grid
+from onn.hardware.slm_masks import save_mask, mask_grid
 
 grid = mask_grid(center_px=(1329, 524))   # centre on the beam (see below)
 save_mask("data_vortex_20261213", toolbox.phase.laguerre_gaussian(grid, l=1))
@@ -84,9 +83,9 @@ save_mask("data_region1_20261213", canvas)
 ## CLI
 
 ```bash
-python slm_masks.py steer_centre_20261213 data_vortex_20261213
-python slm_masks.py steer_centre_20261213 data_vortex_20261213 --hold-file STOP   # scripted
-python slm_masks.py selftest
+python onn\hardware\slm_masks.py steer_centre_20261213 data_vortex_20261213
+python onn\hardware\slm_masks.py steer_centre_20261213 data_vortex_20261213 --hold-file STOP   # scripted
+python onn\hardware\slm_masks.py selftest
 ```
 
 Names are bare names in `scratch/slm_masks/` (`.npy` optional) or paths. All files are
@@ -149,7 +148,7 @@ It is not a characterisation of the SLM: alignment, LUT and optics are all still
 
 ## Self-test
 
-`python slm_masks.py selftest` checks four things:
+`python onn\hardware\slm_masks.py selftest` checks four things:
 
 - A saved steering mask reproduces `blazed()` exactly (float32 round trip through slmsuite's `set_phase`).
 - A slmsuite blaze shows as the expected gray ramp, which checks the sign convention in the code.

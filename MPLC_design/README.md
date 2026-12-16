@@ -99,7 +99,7 @@ after region 1, and regions 2 and 3 are fully free weights.
   and never enters the network.
 - Each region's grating period and direction set where its +1 order goes. They are tuned so each
   layer's output follows its own horizontal line and returns at the right spot. This is what
-  [`beam_steer`](../tools/beam_steer) does, using a camera as the target.
+  [`beam_steer`](../onn/hardware/beam_steer.md) does, using a camera as the target.
 - With the 1920×1200 panel at 8 µm pitch (15.4 × 9.6 mm) mounted landscape, three equal regions
   along the 1920-px side are about 640 × 1200 px (5.1 × 9.6 mm) each. The exact widths and
   centres follow the beam size and the spacing between the three lines.
@@ -121,7 +121,7 @@ drawn. As a result, the incoming and outgoing beams separate slowly: at 1° they
 mirror and the pick-off) are **square frameless mirrors**: with no frame, a mirror's edge can sit
 right next to a beam without clipping it. The path lengths still have to give enough space
 between beams for those edges.
-[`fourier_spatial`](../simulation_tools/fourier_spatial) converts angle to position for planning this.
+[`fourier_spatial`](../onn/processing/fourier_spatial.md) converts angle to position for planning this.
 
 ## Monitor arm
 
@@ -140,8 +140,8 @@ between beams for those edges.
 - The **FP** has the angular spectrum of the SLM field: the diffraction orders appear as
   separate spots. Put an iris there to keep only the +1 order.
 - Uses: checking each layer's output on its own, aligning the layers one by one, and running
-  [`slm_lut`](../tools/slm_lut) and [`beam_steer`](../tools/beam_steer) with a
-  [`zelux`](../tools/zelux) camera.
+  [`slm_lut`](../onn/hardware/slm_lut.md) and [`beam_steer`](../onn/hardware/beam_steer.md) with a
+  [`zelux`](../onn/hardware/zelux.md) camera.
 
 ## Requirements this design puts on other parts
 

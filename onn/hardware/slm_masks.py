@@ -18,19 +18,15 @@ Masks live in scratch/slm_masks/ as <kind>_<what>_<YYYYMMDD>.npy (steer_, data_,
 """
 
 import os
-import sys
 
 import numpy as np
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-for _d in ("beam_steer", "slm_lut", "complex_encoding"):
-    if os.path.join(_HERE, "..", _d) not in sys.path:
-        sys.path.insert(0, os.path.join(_HERE, "..", _d))
-from beam_steer import SLM_SHAPE, _hold, blazed  # noqa: E402
-from complex_encoding import bolduc_phase, first_order_field  # noqa: E402
-from meadowlark_slmsuite import MeadowlarkHDMI, gray_to_phase, mask_grid  # noqa: E402,F401
+from onn.hardware.beam_steer import SLM_SHAPE, _hold, blazed
+from onn.hardware.meadowlark_slmsuite import MeadowlarkHDMI, gray_to_phase, mask_grid  # noqa: F401
+from onn.paths import SCRATCH
+from onn.processing.complex_encoding import bolduc_phase, first_order_field
 
-MASK_DIR = os.path.normpath(os.path.join(_HERE, "..", "..", "scratch", "slm_masks"))
+MASK_DIR = str(SCRATCH / "slm_masks")
 
 
 def _path(name, mask_dir):
@@ -104,7 +100,7 @@ def _loop(slm, names):
 
 def _selftest():
     import tempfile
-    from beam_steer import grating_frequency
+    from onn.hardware.beam_steer import grating_frequency
     from slmsuite.holography import toolbox
 
     class FakeHW:

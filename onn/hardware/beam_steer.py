@@ -25,17 +25,13 @@ import sys
 import time
 
 import numpy as np
-from scipy import ndimage
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if os.path.join(_HERE, "..", "zelux") not in sys.path:
-    sys.path.insert(0, os.path.join(_HERE, "..", "zelux"))
-from zelux import _RED_SITE, red_plane  # noqa: E402  (the camera SDK loads only on open)
+from onn.lab_constants import SLM_SHAPE
+from onn.paths import SCRATCH
+from onn.processing.spots import blobs, nearest_blob  # noqa: F401  (re-exported)
 
-SLM_SHAPE = (1200, 1920)
-# default calibration file; slm_lut/measure.py reads the same one
-STEERING_CAL = os.path.normpath(os.path.join(_HERE, "..", "..", "scratch", "beam_steer",
-                                             "steering_calibration.json"))
+# default calibration file; slm_lut_measure.py reads the same one
+STEERING_CAL = str(SCRATCH / "beam_steer" / "steering_calibration.json")
 
 
 # ---------------------------------------------------------------------------
@@ -55,64 +51,6 @@ def grating_frequency(gray):
     fx = np.angle(np.mean(z[:, 1:] * np.conj(z[:, :-1]))) / (2 * np.pi)
     fy = np.angle(np.mean(z[1:, :] * np.conj(z[:-1, :]))) / (2 * np.pi)
     return fx, fy
-
-
-# ---------------------------------------------------------------------------
-# Blob detection on raw Bayer frames
-# ---------------------------------------------------------------------------
-
-def _red(img, bayer_phase):
-    """Red plane as float, the offset of its first site, and its pixel step."""
-    if bayer_phase is None:
-        return img.astype(float), (0, 0), 1
-    return red_plane(img, bayer_phase).astype(float), _RED_SITE[int(bayer_phase)], 2
-
-
-def blobs(img, bayer_phase=0, ref=None, min_signal=50, rel_threshold=0.3, max_count=1023):
-    """
-    Bright blobs on the red sites, brightest (by summed signal) first.
-
-    ref : optional reference frame; then only light that increased relative to it is
-          considered (difference image), which isolates the order a grating created.
-
-    Each blob is a dict: x, y (signal-weighted centroid, full-sensor px), sum, peak,
-    area (red sites), saturated (red sites at full scale), edge (touches the sensor
-    border: the centroid of a clipped spot is biased).
-    """
-    r, (r0, c0), s = _red(img, bayer_phase)
-    if ref is not None:
-        v = r - _red(ref, bayer_phase)[0]
-    else:
-        v = r - np.median(r)
-    if v.max() < min_signal:
-        return []
-    mask = v > max(min_signal, rel_threshold * v.max())
-    lab, n = ndimage.label(mask)
-    out = []
-    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
-        m = lab[sl] == i
-        w = np.where(m, v[sl], 0.0)
-        tot = w.sum()
-        yy, xx = np.indices(w.shape)
-        cy = (yy * w).sum() / tot + sl[0].start
-        cx = (xx * w).sum() / tot + sl[1].start
-        out.append(dict(x=float(s * cx + c0), y=float(s * cy + r0), sum=float(tot),
-                        peak=float(r[sl][m].max()), area=int(m.sum()),
-                        saturated=int((r[sl][m] >= max_count - 1).sum()),
-                        edge=bool(sl[0].start == 0 or sl[1].start == 0 or
-                                  sl[0].stop == r.shape[0] or sl[1].stop == r.shape[1])))
-    return sorted(out, key=lambda b: -b["sum"])
-
-
-def nearest_blob(found, p, max_dist=None):
-    """The blob closest to p (x, y), or None if none is within max_dist."""
-    if not found:
-        return None
-    d = [np.hypot(b["x"] - p[0], b["y"] - p[1]) for b in found]
-    i = int(np.argmin(d))
-    if max_dist is not None and d[i] > max_dist:
-        return None
-    return found[i]
 
 
 # ---------------------------------------------------------------------------
@@ -398,7 +336,7 @@ def _fake_optics(slm, A, c, sigma=6.0, flux=12.0, stray=(1300.0, 900.0), w_minus
 
 def _selftest():
     import tempfile
-    from zelux import FakeCamera
+    from onn.hardware.zelux import FakeCamera
 
     # pattern round trip
     for f in [(0.1, -0.05), (-1 / 512, 0.0), (0.0, 1 / 6), (-0.10075, 0.0633)]:
@@ -484,7 +422,6 @@ def _hold(slm, hold_file):
 if __name__ == "__main__":
     import argparse
 
-    here = _HERE
     p = argparse.ArgumentParser(description="Steer the SLM's 1st order onto the camera.")
     p.add_argument("mode", choices=["scan", "centre", "show", "selftest"])
     p.add_argument("--calib", default=STEERING_CAL,
@@ -508,8 +445,7 @@ if __name__ == "__main__":
         _selftest()
         raise SystemExit(0)
 
-    sys.path.insert(0, os.path.join(here, "..", "slm_lut"))
-    from meadowlark import MeadowlarkSLM
+    from onn.hardware.meadowlark import MeadowlarkSLM
 
     if a.mode == "show":
         if a.f is None:
@@ -520,7 +456,7 @@ if __name__ == "__main__":
             _hold(slm, a.hold_file)
         raise SystemExit(0)
 
-    from zelux import ZeluxCamera
+    from onn.hardware.zelux import ZeluxCamera
     if a.mode == "centre" and not os.path.exists(a.calib):
         p.error(f"no calibration file {a.calib}; run scan first")
     with MeadowlarkSLM(lut=a.lut) as slm, ZeluxCamera(exposure_us=a.exposure, live_view=a.live_view) as cam:
@@ -542,8 +478,7 @@ if __name__ == "__main__":
                    iterations=len(hist), date=time.strftime("%Y-%m-%d %H:%M:%S"))
         print(json.dumps(res))
         # the steering mask slm_masks loads; a same-day re-centre overwrites it (latest wins)
-        sys.path.insert(0, os.path.join(here, "..", "slm_masks"))
-        from slm_masks import gray_to_phase, save_mask
+        from onn.hardware.slm_masks import gray_to_phase, save_mask
         where = "centre" if a.target is None else f"x{a.target[0]:g}y{a.target[1]:g}"
         path = save_mask(f"steer_{where}_{time.strftime('%Y%m%d')}", gray_to_phase(blazed(*f)))
         print(f"saved steering mask {path}")

@@ -5,8 +5,8 @@ It only READS the file that zelux.publish() writes (ZeluxCamera(live_view=True),
 tool's --live-view); it never opens the camera, so the measuring program stays its sole
 owner.  Started automatically by --live-view, or by hand in a second PowerShell:
 
-    python tools\\zelux\\live_view.py            # watch scratch/live/latest.npz
-    python tools\\zelux\\live_view.py selftest   # no hardware, no window
+    python onn\\hardware\\live_view.py            # watch scratch/live/latest.npz
+    python onn\\hardware\\live_view.py selftest   # no hardware, no window
 
 The red plane is auto-scaled per frame (darkest → black, brightest → white), like
 ThorCam; the title gives the true counts: max …/max_count and saturated pixels.
@@ -20,8 +20,7 @@ import time
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from zelux import LIVE_PATH, publish
+from onn.hardware.zelux import LIVE_PATH, publish
 
 
 def read_latest(path):

@@ -6,7 +6,7 @@ Steer the SLM's first diffraction order onto a target on the camera (by default 
 sensor centre) with a **blazed grating**, then hold it there. Built from the first
 steering trial on 2026-12-06, where the beam arrived off axis.
 
-Uses [`slm_lut/meadowlark.py`](../slm_lut) for the SLM and [`zelux`](../zelux) for the
+Uses [`meadowlark.py`](meadowlark.py) for the SLM and [`zelux`](zelux.md) for the
 camera. The algorithm part only needs objects with `write_pattern()` and `snap()`, so
 it also runs on simulated hardware.
 
@@ -44,11 +44,11 @@ p = A · (fx, fy) + c        p = spot position on the camera (x, y) in pixels
 ## CLI
 
 ```bash
-python beam_steer.py scan                                         # -> scratch/beam_steer/steering_calibration.json
-python beam_steer.py centre --hold
-python beam_steer.py centre --target 400 700 --hold               # other target
-python beam_steer.py show   --f -0.10075 0.0633 --hold            # just show a grating
-python beam_steer.py selftest
+python onn\hardware\beam_steer.py scan                                         # -> scratch/beam_steer/steering_calibration.json
+python onn\hardware\beam_steer.py centre --hold
+python onn\hardware\beam_steer.py centre --target 400 700 --hold               # other target
+python onn\hardware\beam_steer.py show   --f -0.10075 0.0633 --hold            # just show a grating
+python onn\hardware\beam_steer.py selftest
 ```
 
 - `--hold` keeps the grating on the SLM until Enter. `--hold-file PATH` holds it
@@ -63,7 +63,7 @@ python beam_steer.py selftest
   steps (usually a saturated spot), instead of returning an unfinished result.
 - After a successful `centre`, the final grating is saved as a mask,
   `scratch/slm_masks/steer_centre_<YYYYMMDD>.npy` (or `steer_x<X>y<Y>_…` with `--target`),
-  so [`slm_masks`](../slm_masks) can show it together with a data mask.
+  so [`slm_masks`](slm_masks.md) can show it together with a data mask.
 
 ## Python API
 
@@ -125,7 +125,7 @@ grating was rejected (its spot merged with another).
 
 ## Self-test
 
-`python beam_steer.py selftest` checks pattern round trips, then runs `scan` and
+`python onn\hardware\beam_steer.py selftest` checks pattern round trips, then runs `scan` and
 `centre` on a simulated SLM and camera (0th, +1, −1 and +2 orders plus a stray spot,
 rotated axes, 0th order near a corner as in the lab). It checks that the calibration
 is recovered within 2 %, that the stray spot and the other orders are never taken for

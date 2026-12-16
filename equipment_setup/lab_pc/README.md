@@ -40,7 +40,7 @@ implemented) and [`../slm/README.md`](../slm/README.md) (SLM details).
 | Device | Interface | Status |
 |---|---|---|
 | Meadowlark 1920×1200 SLM, SN 8125 | HDMI (RTX 3050) + USB serial **COM3** (FTDI FT230X) | Working. See [`../slm`](../slm). |
-| Camera: Thorlabs Zelux CS165CU1 (colour), SN 35287 | USB3 | Working (2026-12-06). Driver and SDK from ThorCam. See [`tools/zelux`](../../tools/zelux). |
+| Camera: Thorlabs Zelux CS165CU1 (colour), SN 35287 | USB3 | Working (2026-12-06). Driver and SDK from ThorCam. See [`onn/hardware/zelux.md`](../../onn/hardware/zelux.md). |
 | Camera: VA Imaging (model TBD) | USB3 / GigE, probably GenICam | **Not connected yet.** Needs the vendor SDK or GenTL `.cti` file. Python: `harvesters` (installed). |
 | Power meter: Thorlabs PM100 / PM400 | USB (VISA) | **Not connected yet.** NI-VISA installed; Thorlabs Optical Power Monitor driver **still to install**. Python: `pyvisa`, `ThorlabsPM100` (installed). |
 | COM1, COM2 | Motherboard serial | Unused |
@@ -84,7 +84,7 @@ Key packages:
 | harvesters / genicam | 1.4.3 / 1.6.0 | GenICam cameras |
 | opencv-python | 5.1.0 | Image processing |
 | h5py, tqdm | 3.16.0 / 4.70.1 | Data files, progress bars |
-| thorlabs-tsi-sdk | 0.0.8 | Zelux camera. Not on PyPI: install from ThorCam's zip (see [`tools/zelux`](../../tools/zelux)). |
+| thorlabs-tsi-sdk | 0.0.8 | Zelux camera. Not on PyPI: install from ThorCam's zip (see [`onn/hardware/zelux.md`](../../onn/hardware/zelux.md)). |
 | pypdf | 7.2.0 | Reading the vendor PDF manuals |
 | jupyterlab, ipykernel, ipywidgets | 4.6.6 / 7.4.0 / 8.1.9 | Notebooks |
 
@@ -96,8 +96,8 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv numpy scipy matplotlib jupyterlab ipykernel ipywidgets slmsuite "cupy-cuda12x[ctk]" pyserial pyvisa ThorlabsPM100 harvesters opencv-python tqdm h5py
 ```
 
-> `requirements.txt` in the repo root is deliberately minimal and covers only the tools in
-> `tools/`. The lab environment above is a superset of it.
+> `pyproject.toml` in the repo root is deliberately minimal and covers only the `onn` package
+> (`pip install -e .[lab]`). The lab environment above is a superset of it.
 > CuPy prints `CUDA path could not be detected`. This is harmless, because it uses the pip-installed CUDA libraries.
 
 ---
@@ -149,8 +149,8 @@ These are the points that matter when you write code elsewhere and run it on thi
 - [ ] Move the SLM display directly to the right of the primary monitor.
 - [ ] Decide whether to store the SLM LUT in the controller's permanent memory (`Store_lut`).
 - [ ] Write a custom LUT for **633 nm** (the factory LUT is for 635 nm).
-- [x] `MeadowlarkHDMI` wrapper for slmsuite: `tools/slm_lut/meadowlark_slmsuite.py` (wraps our `MeadowlarkSLM`).
-- [x] Zelux camera: ThorCam installed, Python adapter in [`tools/zelux`](../../tools/zelux).
+- [x] `MeadowlarkHDMI` wrapper for slmsuite: `onn/hardware/meadowlark_slmsuite.py` (wraps our `MeadowlarkSLM`).
+- [x] Zelux camera: ThorCam installed, Python adapter in [`onn/hardware/zelux.md`](../../onn/hardware/zelux.md).
 - [ ] When wavefront correction is needed: a Zelux camera wrapper for slmsuite, then `FourierSLM.wavefront_calibrate` (not before; see [SLM README](../slm/README.md#slmsuite-what-we-use-what-still-overlaps-when-to-migrate-decided-2026-12-13)).
 - [ ] Camera: get the VA Imaging model, then install its SDK or GenTL producer and write an slmsuite camera wrapper.
 - [ ] Install the Thorlabs Optical Power Monitor driver; confirm the PM shows up in `pyvisa`.
