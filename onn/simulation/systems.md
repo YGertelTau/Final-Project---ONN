@@ -35,7 +35,7 @@ from onn.simulation.view import show
 
 g = grid((512, 512), dx_mm=0.008)                         # SLM pitch
 u = from_amp_phase(g, gaussian(g, 1.0), tilt(g, fx=10))   # 10 cycles/mm tilt
-out = four_f(u, 200, 200, pupil=iris_at_fourier(u, R_mm=1.0, f_mm=200))
+out = four_f(u, 200, 200, pupil=iris_at_fourier(u, radius_mm=1.0, f_mm=200))
 show(u, out, titles=["in", "out"], f_max=30)
 ```
 

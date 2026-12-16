@@ -65,6 +65,22 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
 
 ---
 
+## Simulation notebooks: wavefront → system H → image
+
+No hardware needed. Start from `notebooks/wavefront_lab.ipynb`. API:
+[`onn/simulation/systems.md`](onn/simulation/systems.md).
+
+```powershell
+jupyter lab notebooks                      # opens the browser on this PC
+jupyter lab notebooks --no-browser --port 8888   # from SSH: tunnel 8888, open the printed link (remote_notebooks.md)
+pytest                                     # all selftests (~1.5 min), after changing anything under onn\
+```
+
+Inside a notebook, `%autoreload 2` picks up edits to `onn\` code on the next cell run. Copy
+the template to `scratch\` before you make it your own.
+
+---
+
 ## fourier_spatial: tilt angle ↔ spot position (x = f·sin θ)
 
 ```powershell
