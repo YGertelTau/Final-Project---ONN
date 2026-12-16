@@ -28,6 +28,7 @@ simulation is the same size as the iris on the table.
 | system | `fourier_lens_on(u, f, shape, dx)` | the same, sampled on any grid (a camera) |
 | system | `four_f(u, f1, f2, pupil=H)` | 4f imaging: inverted, magnified by `f2/f1`, filtered by `H` |
 | view | `show(u, …)`, `show_H(H, g)` | \|A\|, φ, I and spectrum [dB] in mm and cycles/mm ([`view.py`](view.py)) |
+| UI | `explore()`, `run(g, mask, …, elem, …, z1_mm, z2_mm)` | SLM (φ, A) → z1 → iris / lens / H → z2 → sensor, from dropdowns ([`explorer.py`](explorer.py), `notebooks/explorer.ipynb`); add options to `MASKS` / `AMPLITUDES` / `ELEMENTS` |
 
 ```python
 from onn.processing.field import grid, from_amp_phase, gaussian, tilt

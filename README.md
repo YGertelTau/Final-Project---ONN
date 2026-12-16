@@ -13,7 +13,7 @@ onn/                  the Python package (pip install -e .[lab]); one module + o
                       propagation, plotting, simulated SLM/camera
   hardware/           drivers and lab scripts; each script's simulated test (_selftest) lives in it
   lab_constants.py    SLM / camera / laser numbers shared by simulation and hardware
-notebooks/            interactive work (JupyterLab): wavefront_lab.ipynb is the starting point
+notebooks/            interactive work (JupyterLab): explorer.ipynb (dropdowns), wavefront_lab.ipynb (code)
 docs/theory/          cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
 MPLC_design/          planned optical system: drawing, README (light path), PLAN (work plan)

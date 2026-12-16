@@ -67,8 +67,14 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
 
 ## Simulation notebooks: wavefront → system H → image
 
-No hardware needed. Start from `notebooks/wavefront_lab.ipynb`. API:
+No hardware needed. For point-and-click, open `notebooks/explorer.ipynb`: SLM phase mask and
+beam → free space z1 → iris / lens / Fourier filter → free space z2 → sensor, all chosen from
+dropdowns and sliders, with every plane shown. For your own code, start from `notebooks/wavefront_lab.ipynb`. API:
 [`onn/simulation/systems.md`](onn/simulation/systems.md).
+
+Once per venv, so notebooks use the venv's Python even when Jupyter is started without
+activating it (otherwise: `No module named 'onn'` in the notebook):
+`python -m ipykernel install --sys-prefix`.
 
 ```powershell
 jupyter lab notebooks                      # opens the browser on this PC
