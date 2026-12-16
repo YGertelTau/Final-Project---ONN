@@ -34,6 +34,8 @@ To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMA
 
 | Tool | Docs | Purpose |
 |---|---|---|
+| `systems` | [`onn/simulation/systems.md`](onn/simulation/systems.md) | Wavefront simulation in system-theory terms: `Field` (A·e^{jφ} on a mm grid), transfer functions H(fx,fy), propagation, 2f / 4f, plots. Start in `notebooks/wavefront_lab.ipynb`. |
+| `bench` | [`onn/simulation/bench.py`](onn/simulation/bench.py) | Simulated SLM → lens → Zelux camera; hardware scripts run against it unchanged (`notebooks/bolduc_on_bench.ipynb`). |
 | `fourier_spatial` | [`onn/processing/fourier_spatial.md`](onn/processing/fourier_spatial.md) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
 | `source_placement` | [`onn/simulation/source_placement.md`](onn/simulation/source_placement.md) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
 | `complex_encoding` | [`onn/processing/complex_encoding.md`](onn/processing/complex_encoding.md) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |

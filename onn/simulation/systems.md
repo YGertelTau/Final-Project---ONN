@@ -25,6 +25,7 @@ simulation is the same size as the iris on the table.
 | H | `free_space(g, z_mm)` | angular-spectrum propagator |
 | system | `propagate(u, z)`, `lens(u, f)` | free space; thin-lens phase |
 | system | `fourier_lens(u, f)` | 2f: the focal-plane field `U(x/λf, y/λf)/(jλf)`, pitch `λf/(N·dx)` |
+| system | `fourier_lens_on(u, f, shape, dx)` | the same, sampled on any grid (a camera) |
 | system | `four_f(u, f1, f2, pupil=H)` | 4f imaging: inverted, magnified by `f2/f1`, filtered by `H` |
 | view | `show(u, …)`, `show_H(H, g)` | \|A\|, φ, I and spectrum [dB] in mm and cycles/mm ([`view.py`](view.py)) |
 
@@ -46,6 +47,16 @@ show(u, out, titles=["in", "out"], f_max=30)
   `|f| ≤ R/(λf)`. The earlier pixel-based tool wrote this as `cycles/pixel ≤ R·dx/(λf)`.
 - With `dx_mm = 1`, everything reads in pixels and cycles/pixel
   ([`blazed_lowpass.py`](../../notebooks/examples/blazed_lowpass.py) does this).
+
+## The simulated bench
+
+[`bench.py`](bench.py) puts the lab in front of this model. `SimSLM` takes the same
+`write_pattern` / `set_phase` calls as the real SLM. `bench_scene(slm, f_mm)` images it onto
+the Zelux grid with `fourier_lens_on` (a matrix DFT sampled at the camera pitch), and
+`FakeCamera` adds Bayer, noise and saturation. Hardware scripts run on it unchanged:
+`beam_steer`'s selftest calibrates against it and must recover the gain `λf/(pitch·pitch)`.
+`phase_depth < 1` models a LUT short of 2π, which brings back the 0th and −1 orders.
+[`notebooks/bolduc_on_bench.ipynb`](../../notebooks/bolduc_on_bench.ipynb) walks through it.
 
 ## Limits
 

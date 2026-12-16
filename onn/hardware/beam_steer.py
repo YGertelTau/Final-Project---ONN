@@ -375,6 +375,17 @@ def _selftest():
         assert np.hypot(*(p - np.array(target))) <= 1.0, (target, hist)
         assert len(hist) <= 6, hist
 
+    # the same scan + centre on the simulated bench (lens physics, 15 % short LUT depth):
+    # the gain must come out as λf/(pitch_slm·pitch_cam), the axis where the bench puts it
+    from onn.simulation.bench import SimSLM, bench_scene, steering_gain_px
+    sim = SimSLM(phase_depth=0.85)
+    sim_cam = FakeCamera(bench_scene(sim, f_mm=230.0, axis_px=(500, 400)), exposure_us=40)
+    sim_cal, _ = scan(sim, sim_cam, settle_s=0, verbose=False)
+    assert np.allclose(sim_cal.A, steering_gain_px(230.0) * np.eye(2), rtol=0.01, atol=10), sim_cal.A
+    assert np.hypot(*(sim_cal.c - (500, 400))) < 1, sim_cal.c
+    _, p, _ = centre(sim, sim_cam, sim_cal, target=(900, 300), settle_s=0, verbose=False)
+    assert np.hypot(*(p - (900, 300))) <= 1.0, p
+
     # not converging is an error, not a silent result (calibration 5 % off: ~20 px miss)
     bad = SteeringCalibration(cal.A * 1.05, cal.c)
     try:

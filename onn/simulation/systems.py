@@ -15,6 +15,8 @@ FFTs treat the frame as periodic: light leaving one edge re-enters on the other.
 field.pad(...) when an output must not wrap (propagation over long distances, fourier_lens).
 """
 
+from functools import lru_cache
+
 import numpy as np
 
 from onn.processing.field import Field, fft2c, ifft2c, pad
@@ -103,6 +105,28 @@ def fourier_lens(field, f_mm):
     return Field(field.spectrum() / (1j * lam_f), lam_f / (n * field.dx_mm), field.wavelength_nm)
 
 
+@lru_cache(maxsize=8)
+def _dft_kernel(n_in, dx_in, n_out, dx_out, c_out, lam_f):
+    """exp(−j2π·x_out·x_in/(λf)) for centred 1-D grids; cached because a simulated camera
+    reuses the same pair every frame."""
+    x_in = (np.arange(n_in) - n_in // 2) * dx_in
+    x_out = (np.arange(n_out) - n_out // 2) * dx_out + c_out
+    return np.exp(-2j * np.pi * np.outer(x_out, x_in) / lam_f)
+
+
+def fourier_lens_on(field, f_mm, shape, dx_mm, center_mm=(0.0, 0.0)):
+    """
+    Like fourier_lens, but sampled on any output grid, e.g. a camera's (shape, pixel pitch),
+    with the grid centre at center_mm = (x, y) in the focal plane. A matrix DFT: exact, and
+    cheap while the field is a few hundred pixels across.
+    """
+    lam_f = field.wavelength_mm * f_mm
+    ey = _dft_kernel(field.shape[0], field.dx_mm, shape[0], dx_mm, center_mm[1], lam_f)
+    ex = _dft_kernel(field.shape[1], field.dx_mm, shape[1], dx_mm, center_mm[0], lam_f)
+    u = ey @ field.u @ ex.T * field.dx_mm ** 2 / (1j * lam_f)
+    return Field(u, dx_mm, field.wavelength_nm)
+
+
 def _invert(u):
     """u(x, y) -> u(−x, −y) about the centre pixel (n//2)."""
     for ax, n in enumerate(u.shape):
@@ -169,6 +193,11 @@ def _selftest():
     assert abs(foc.x_mm[ix] - angle_to_position_mm(theta, f_mm)) <= foc.dx_mm, (foc.x_mm[ix],)
     assert abs(foc.power / plane.power - 1) < 1e-9, "the lens is lossless"
     assert fourier_lens(grid((4, 6), 0.01), f_mm).shape == (6, 6), "non-square is padded"
+    # on the same grid the matrix DFT is the FFT; a shifted window sees the spot move
+    on = fourier_lens_on(plane, f_mm, foc.shape, foc.dx_mm)
+    assert np.allclose(on.u, foc.u)
+    part = fourier_lens_on(plane, f_mm, (32, 48), foc.dx_mm, center_mm=(foc.x_mm[ix], 0.0))
+    assert np.allclose(part.u, foc.u[128 - 16:128 + 16, ix - 24:ix + 24])
 
     # --- open 4f: inverted, magnified image, same power ---
     blob = from_amp_phase(g2, gaussian(g2, 0.1, x0_mm=0.3, y0_mm=-0.2))
