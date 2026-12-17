@@ -11,61 +11,66 @@ Same thing in code (the explorer prints this call for its current settings):
                  "lens", {"f_mm": 200.0, "aperture_mm": 2.0}, z1_mm=100, z2_mm=200, pad_factor=2)
     u_slm, u_before, u_after, u_sensor = stages
 
-Iris and lens are transmittances t(x,y) at their own plane (u·t). The "H:" elements are
-ideal filters applied to the spectrum (U·H), as if they sat in a Fourier plane.
+Every element is a part from elements.py or a model from ideal.py: iris and lens act where
+they sit (u·t); "H: ..." and "ideal ..." are closed-form models (ideal.py). The chain itself
+is System(FreeSpace(z1), element, FreeSpace(z2)) applied to the SLM field.
 
 To add an option, add an entry to MASKS / AMPLITUDES / ELEMENTS:
-    name: (function(g_or_u, **params), {param: (default, min, max, step)})
-MASKS / AMPLITUDES functions return φ / A arrays; ELEMENTS functions take a Field and
-return a Field. An int default and step give an integer slider.
+    name: (function(**params) or function(g, **params), {param: (default, min, max, step)})
+MASKS / AMPLITUDES functions take the grid and return φ / A arrays (masks.py has the phase
+masks); ELEMENTS functions take only the parameters and return an element.
+An int default and step give an integer slider.
 """
+
+import warnings
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 from onn.lab_constants import SLM_PITCH_UM
-from onn.processing.field import disk, from_amp_phase, gaussian, grid, pad, quadratic, vortex
-from onn.simulation.systems import circ, filter_H, gauss, lens, propagate, rect
+from onn.processing import masks
+from onn.processing.field import disk, from_amp_phase, gaussian, grid, pad
+from onn.simulation.elements import Aperture, FreeSpace, Lens, Slit, System
+from onn.simulation.ideal import Ideal4f, IdealFilter, IdealFourierTransform
+from onn.simulation.systems import circ, gauss, iris_at_fourier, rect
 from onn.simulation.view import show
-
-
-def _saw(g, period_px):
-    """x / period wrapped to [0, 1): the sawtooth every grating is built from."""
-    return np.mod(g.X / (period_px * g.dx_mm), 1.0)
-
 
 _PERIOD = (16, 2, 128, 1)       # grating period in grid pixels (SLM pixels at the default pitch)
 _DEPTH = (1.0, 0.0, 1.5, 0.05)  # fraction of the full modulation (2π for blazed, π for binary)
 _F = (200.0, 100.0, 2000.0, 10.0)  # f ≥ 100 mm keeps a lens phase sampled on an 8 µm grid
 
 MASKS = {
-    "flat":       (lambda g: np.zeros(g.shape), {}),
-    "blazed":     (lambda g, period_px, depth: depth * 2 * np.pi * _saw(g, period_px),
-                   {"period_px": _PERIOD, "depth": _DEPTH}),
-    "binary":     (lambda g, period_px, depth: depth * np.pi * (_saw(g, period_px) >= 0.5),
-                   {"period_px": _PERIOD, "depth": _DEPTH}),
-    "sinusoidal": (lambda g, period_px, depth: depth * np.pi * np.sin(2 * np.pi * _saw(g, period_px)),
-                   {"period_px": _PERIOD, "depth": _DEPTH}),
-    "vortex":     (lambda g, charge: vortex(g, charge), {"charge": (1, -10, 10, 1)}),
-    "lens":       (lambda g, f_mm: quadratic(g, f_mm), {"f_mm": _F}),
+    "flat":       (masks.flat, {}),
+    "blazed":     (masks.blazed, {"period_px": _PERIOD, "depth": _DEPTH}),
+    "binary":     (masks.binary, {"period_px": _PERIOD, "depth": _DEPTH}),
+    "sinusoidal": (masks.sinusoidal, {"period_px": _PERIOD, "depth": _DEPTH}),
+    "vortex":     (masks.vortex, {"charge": (1, -10, 10, 1)}),
+    "lens":       (masks.lens_phase, {"f_mm": _F}),
 }
 
 AMPLITUDES = {
     "uniform":  (lambda g: np.ones(g.shape), {}),
-    "gaussian": (lambda g, w_mm: gaussian(g, w_mm), {"w_mm": (1.0, 0.05, 3.0, 0.05)}),
-    "aperture": (lambda g, radius_mm: disk(g, radius_mm), {"radius_mm": (0.5, 0.05, 2.0, 0.05)}),
+    "gaussian": (gaussian, {"w_mm": (1.0, 0.05, 3.0, 0.05)}),
+    "aperture": (disk, {"radius_mm": (0.5, 0.05, 2.0, 0.05)}),
 }
 
 _CUT = (5.0, 0.5, 60.0, 0.5)    # cycles/mm
+_R = (1.0, 0.05, 4.0, 0.05)     # mm
 ELEMENTS = {
-    "none":          (lambda u: u, {}),
-    "iris":          (lambda u, radius_mm: u * disk(u, radius_mm), {"radius_mm": (1.0, 0.05, 4.0, 0.05)}),
-    "lens":          (lambda u, f_mm, aperture_mm: lens(u, f_mm) * disk(u, aperture_mm),
-                      {"f_mm": _F, "aperture_mm": (4.0, 0.1, 4.0, 0.1)}),
-    "H: low-pass":   (lambda u, cutoff: filter_H(u, circ(u, cutoff)), {"cutoff": _CUT}),
-    "H: gauss":      (lambda u, sigma: filter_H(u, gauss(u, sigma)), {"sigma": _CUT}),
-    "H: slit (x)":   (lambda u, half_width: filter_H(u, rect(u, half_width, 1e9)), {"half_width": _CUT}),
-    "H: block DC":   (lambda u, radius: filter_H(u, 1 - circ(u, radius)), {"radius": (1.0, 0.1, 20.0, 0.1)}),
+    "none":            (lambda: System(), {}),
+    "iris":            (Aperture, {"radius_mm": _R}),
+    "slit (x)":        (Slit, {"half_width_mm": _R}),
+    "lens":            (Lens, {"f_mm": _F, "aperture_mm": (4.0, 0.1, 4.0, 0.1)}),
+    "H: low-pass":     (lambda cutoff: IdealFilter(circ, cutoff=cutoff), {"cutoff": _CUT}),
+    "H: gauss":        (lambda sigma: IdealFilter(gauss, sigma=sigma), {"sigma": _CUT}),
+    "H: slit (x)":     (lambda half_width: IdealFilter(rect, half_width_x=half_width, half_width_y=1e9),
+                        {"half_width": _CUT}),
+    "H: block DC":     (lambda radius: IdealFilter(lambda g, r: 1 - circ(g, r), r=radius),
+                        {"radius": (1.0, 0.1, 20.0, 0.1)}),
+    "ideal 2f (FT)":   (IdealFourierTransform, {"f_mm": _F}),
+    "ideal 4f + iris": (lambda f_mm, radius_mm: Ideal4f(f_mm, pupil=iris_at_fourier,
+                                                        radius_mm=radius_mm, f_mm=f_mm),
+                        {"f_mm": _F, "radius_mm": _R}),
 }
 
 
@@ -76,10 +81,8 @@ def run(g, mask, mask_p, amp, amp_p, elem, elem_p, z1_mm=0.0, z2_mm=0.0, pad_fac
     u = from_amp_phase(g, AMPLITUDES[amp][0](g, **amp_p), MASKS[mask][0](g, **mask_p))
     if pad_factor > 1:
         u = pad(u, tuple(pad_factor * n for n in g.shape))
-    before = propagate(u, z1_mm) if z1_mm else u
-    after = ELEMENTS[elem][0](before, **elem_p)
-    sensor = propagate(after, z2_mm) if z2_mm else after
-    return u, before, after, sensor
+    chain = System(FreeSpace(z1_mm), ELEMENTS[elem][0](**elem_p), FreeSpace(z2_mm))
+    return tuple(f for _, f in chain.trace(u))
 
 
 def edge_fraction(u, border=0.05):
@@ -148,10 +151,14 @@ def explore(shape=(512, 512), dx_mm=SLM_PITCH_UM * 1e-3):
         (m, mp), (a, ap), (e, ep) = mask_v(), amp_v(), elem_v()
         with out:
             clear_output(wait=True)
-            stages = run(g, m, mp, a, ap, e, ep, z1.value, z2.value, pad_f.value)
+            with warnings.catch_warnings(record=True) as caught:   # the parts' sampling checks
+                warnings.simplefilter("always")
+                stages = run(g, m, mp, a, ap, e, ep, z1.value, z2.value, pad_f.value)
             print(f"run(g, {m!r}, {mp}, {a!r}, {ap}, {e!r}, {ep}, "
                   f"z1_mm={z1.value}, z2_mm={z2.value}, pad_factor={pad_f.value})")
             print(f"power at sensor: {stages[3].power / stages[0].power:.4f} of the SLM's")
+            for msg in dict.fromkeys(str(c.message) for c in caught):
+                print("WARNING:", msg)
             wrap = max(edge_fraction(s) for s in stages[1:])
             if wrap > 0.01:
                 print(f"WARNING: {wrap:.1%} of the light reaches the frame edge and wraps "
