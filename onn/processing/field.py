@@ -63,6 +63,10 @@ class Field:
     def wavelength_mm(self):
         return self.wavelength_nm * 1e-6
 
+    def __repr__(self):  # the samples would flood a notebook
+        return (f"Field(shape={self.shape}, dx_mm={self.dx_mm:g}, wavelength_nm={self.wavelength_nm:g}, "
+                f"power={self.power:.4g})")
+
     def with_u(self, u):
         """Same grid, new samples."""
         return replace(self, u=u)

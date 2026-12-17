@@ -7,15 +7,17 @@ the tools table, and `COMMANDS.md` for how each tool is run on the lab PC.
 ## Where code goes
 - `onn/processing/`: runs unchanged on simulated and measured data (fields, Bolduc
   encoding, spot finding). Algorithms we transfer to the lab live here.
-- `onn/simulation/`: the physics standing in for the bench (`systems.py` H/h/propagation/
+- `onn/sim_table/` ("sim-table", the virtual optical table; user guide:
+  `docs/simulation_guide.md`): the physics standing in for the bench (`ops.py` H/h/propagation/
   lenses, `view.py` plots, `bench.py` simulated SLM + camera, `explorer.py` widget UI).
   Setups are built from parts in `elements.py` (physical) chained in a `System`, and
-  compared with the closed-form models in `ideal.py`; see `onn/simulation/elements.md`.
+  compared with the closed-form models in `ideal.py`; see `onn/sim_table/elements.md`.
 - `onn/hardware/`: device drivers and lab scripts. Each script's simulated test
   (`_selftest`) lives in the script and drives it against simulated devices.
 - `onn/lab_constants.py`: SLM, camera and laser numbers. Use it; don't repeat the numbers.
-- Notebooks (`notebooks/`) stay thin: they call `onn`, they hold no logic that something
-  else would need. Shared code goes in `onn/`, never in a `.py` next to a notebook.
+- Library code (classes, parts, models, helpers) is `.py` files in `onn/` with selftests.
+  Notebooks (`notebooks/`) only build and run simulations from it. A part drafted in a
+  notebook moves to `onn/` before others rely on it; never a `.py` next to a notebook.
 - Personal experiments and calibration data go in `scratch/` (gitignored; `onn.paths.SCRATCH`).
 - Simulation and processing code must not import `onn.hardware` (it needs the lab SDKs).
 
@@ -23,8 +25,8 @@ the tools table, and `COMMANDS.md` for how each tool is run on the lab PC.
 - A field is `Field(u, dx_mm, wavelength_nm)` (`onn/processing/field.py`). Arrays are
   (rows, cols) = (y, x); the origin is pixel n//2; lengths in mm, spatial frequency in
   cycles/mm; `spectrum()` is the centred continuous FT (dx²·FFT). Read the docstring there
-  and `onn/simulation/systems.md` before writing optics code.
-- Every system is `Field -> Field`. Reuse the building blocks in `systems.py` /
+  and `docs/simulation_guide.md` (conventions, pitfalls) before writing optics code.
+- Every system is `Field -> Field`. Reuse the building blocks in `ops.py` /
   `field.py` (`filter_H`, `propagate`, `lens`, `fourier_lens`, `four_f`, `pad`,
   `grating_carrier` in `complex_encoding.py`) instead of writing new FFT code.
 - FFT propagation wraps around the frame: pad (`pad`, or `pad_factor` in the explorer)
@@ -35,7 +37,7 @@ the tools table, and `COMMANDS.md` for how each tool is run on the lab PC.
   `Mask` with `transmittance(g)`; other parts: subclass `Element`. Phase masks (data) go in
   `onn/processing/masks.py`.
 - New explorer options are one entry in `MASKS` / `AMPLITUDES` / `ELEMENTS` in
-  `onn/simulation/explorer.py`, plus a check in its `_selftest`.
+  `onn/sim_table/explorer.py`, plus a check in its `_selftest`.
 - New non-trivial code gets a `_selftest()` in its module that checks against a known
   physical result (an analytic formula, a conserved power, a known position).
 - Each tool's documentation is `<module>.md` next to the module.
@@ -47,7 +49,7 @@ which doesn't have `onn`:
 ```powershell
 .\.venv\Scripts\Activate.ps1
 $env:PYTHONUTF8 = "1"               # θ, µ, ° in output crash the cp1252 console otherwise
-pytest                              # every _selftest (~2 min); pytest onn/simulation for the fast part
+pytest                              # every _selftest (~2 min); pytest onn/sim_table for the fast part
 jupyter nbconvert --to notebook --execute notebooks\explorer.ipynb --output-dir scratch --output check
 ```
 

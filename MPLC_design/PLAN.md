@@ -68,7 +68,7 @@ capacity. The simulation needs to confirm this and choose a fix.
 
 ### 1a. Build the simulation tool
 
-A new module, for example `onn/simulation/mplc.py` built on `onn.simulation.systems`, following the
+A new module, for example `onn/sim_table/mplc.py` built on `onn.sim_table.ops`, following the
 repo conventions (its own `.md` next to it, units in names, a `results/` folder).
 
 - [ ] Angular-spectrum propagation of a complex field: SLM region → NL plane → next SLM region

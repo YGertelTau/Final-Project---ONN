@@ -43,9 +43,9 @@ custom searches.
 
 ## CLI
 ```bash
-python onn\simulation\source_placement.py tol  1.4325 --tol 0.1 -p 25 [--max-dist 1000] [--off-side 0 --off-back 0] [--unit deg] [--json]
-python onn\simulation\source_placement.py dist 1.4325 -d 400 --dist-tol 25 -p 25
-python onn\simulation\source_placement.py selftest
+python onn\sim_table\source_placement.py tol  1.4325 --tol 0.1 -p 25 [--max-dist 1000] [--off-side 0 --off-back 0] [--unit deg] [--json]
+python onn\sim_table\source_placement.py dist 1.4325 -d 400 --dist-tol 25 -p 25
+python onn\sim_table\source_placement.py selftest
 ```
 `-p` is the hole pitch: 25 mm on a metric table, 25.4 mm on an imperial one.
 

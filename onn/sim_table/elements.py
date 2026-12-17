@@ -21,7 +21,7 @@ import numpy as np
 from onn.lab_constants import (CAMERA_MAX_COUNT, CAMERA_PITCH_UM, CAMERA_SHAPE, SLM_BITS,
                                SLM_PITCH_UM, SLM_SHAPE)
 from onn.processing.field import Field, disk, pad, quadratic, resample
-from onn.simulation.systems import propagate
+from onn.sim_table.ops import propagate
 
 _LEVELS = 2 ** SLM_BITS
 
@@ -115,6 +115,11 @@ class Lens(Mask):
         if r_max > r_ok:
             warnings.warn(f"{self!r}: the lens phase aliases beyond r = {r_ok:.2f} mm on this "
                           "grid; use a finer grid, a smaller aperture or a longer f", stacklevel=3)
+        half = min(abs(g.x_mm[0]), abs(g.y_mm[0]))
+        if self.aperture_mm and self.aperture_mm > half:
+            warnings.warn(f"{self!r}: the aperture is wider than the frame (half-width {half:.2f} mm), "
+                          "so the frame clips the lens; use a bigger grid if light reaches it",
+                          stacklevel=3)
         t = np.exp(1j * quadratic(g, self.f_mm))
         return t if self.aperture_mm is None else t * disk(g, self.aperture_mm)
 
@@ -180,7 +185,7 @@ class System(Element):
 
     def show(self, u, **kw):
         """view.show of every plane (x_max_mm=, f_max= zoom). Returns the figure."""
-        from onn.simulation.view import show
+        from onn.sim_table.view import show
         labels, fields = zip(*self.trace(u))
         return show(*fields, titles=list(labels), **kw)
 
@@ -248,6 +253,8 @@ def _selftest():
         warnings.simplefilter("always")
         Lens(20.0)(b)
         assert any("aliases" in str(x.message) for x in w)
+        Lens(300.0, aperture_mm=1.5)(b)                  # 2 mm frame: a 1.5 mm radius is clipped
+        assert any("wider than the frame" in str(x.message) for x in w)
 
     # System: nesting equals the flat chain; trace has one plane per part
     flat_sys = System(Aperture(0.3), FreeSpace(50), Lens(200))

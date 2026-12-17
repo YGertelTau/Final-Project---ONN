@@ -1,4 +1,8 @@
-# systems: wavefront simulation in system-theory terms
+# ops: the function layer of sim-table
+
+Reference. New to sim-table? Read the [guide](../../docs/simulation_guide.md) first.
+To build a setup, use the parts and ideal models in [`elements.md`](elements.md); they
+wrap these functions. Use the functions directly for one-off operations on a field.
 
 A field `u(x,y) = A(x,y)·e^{jφ(x,y)}` ([`Field`](../processing/field.py)) goes through an
 optical system, and the system is linear and shift-invariant:
@@ -8,12 +12,8 @@ u_out = h * u_in          impulse response h(x,y)        convolve_h(u, h)
 U_out = H · U_in          transfer function H(fx,fy)     filter_H(u, H)
 ```
 
-Every system is a function `Field -> Field`, so a setup is a composition of calls. Fields carry
-their pitch `dx_mm` and wavelength, and frequencies are in **cycles/mm**, so an iris in the
-simulation is the same size as the iris on the table.
-
-These are the functions. To build a setup part by part (`System(FreeSpace(f), Lens(f, D), ...)`) and compare it with its ideal
-model, use the classes in [`elements.md`](elements.md), which wrap these functions.
+Every function here is `Field -> Field` or builds an H on a field's grid. Units and
+conventions: [guide §4](../../docs/simulation_guide.md#4-conventions-all-in-one-place).
 
 ## Building blocks
 
@@ -31,12 +31,11 @@ model, use the classes in [`elements.md`](elements.md), which wrap these functio
 | system | `fourier_lens_on(u, f, shape, dx)` | the same, sampled on any grid (a camera) |
 | system | `four_f(u, f1, f2, pupil=H)` | 4f imaging: inverted, magnified by `f2/f1`, filtered by `H` |
 | view | `show(u, …)`, `show_H(H, g)` | \|A\|, φ, I and spectrum [dB] in mm and cycles/mm ([`view.py`](view.py)) |
-| UI | `explore()`, `run(g, mask, …, elem, …, z1_mm, z2_mm)` | SLM (φ, A) → z1 → iris / lens / H → z2 → sensor, from dropdowns ([`explorer.py`](explorer.py), `notebooks/explorer.ipynb`); add options to `MASKS` / `AMPLITUDES` / `ELEMENTS` |
 
 ```python
 from onn.processing.field import grid, from_amp_phase, gaussian, tilt
-from onn.simulation.systems import four_f, iris_at_fourier
-from onn.simulation.view import show
+from onn.sim_table.ops import four_f, iris_at_fourier
+from onn.sim_table.view import show
 
 g = grid((512, 512), dx_mm=0.008)                         # SLM pitch
 u = from_amp_phase(g, gaussian(g, 1.0), tilt(g, fx=10))   # 10 cycles/mm tilt
@@ -73,6 +72,6 @@ the Zelux grid with `fourier_lens_on` (a matrix DFT sampled at the camera pitch)
 - **Scalar, monochromatic, thin elements.** There is no polarization, no bandwidth and no
   thick optics.
 
-`python onn\simulation\systems.py` runs the checks: low-pass pass/block, Parseval,
+`python onn\sim_table\ops.py` runs the checks: low-pass pass/block, Parseval,
 Gaussian-beam w(z), the 2f spot at `f·sinθ` (against `fourier_spatial`), 4f inversion and
 magnification, and Bolduc encoding through an off-axis iris (against `complex_encoding`).

@@ -5,7 +5,7 @@ choice on a widget.
     u_slm = A(x,y)·exp(jφ(x,y))           illumination A on the SLM showing phase mask φ
       → free space z1 → element (iris / lens / Fourier-plane H) → free space z2 → u_sensor
 
-In a notebook:   from onn.simulation.explorer import explore;  explore()
+In a notebook:   from onn.sim_table.explorer import explore;  explore()
 Same thing in code (the explorer prints this call for its current settings):
     stages = run(g, "blazed", {"period_px": 16, "depth": 1.0}, "gaussian", {"w_mm": 1.0},
                  "lens", {"f_mm": 200.0, "aperture_mm": 2.0}, z1_mm=100, z2_mm=200, pad_factor=2)
@@ -30,10 +30,10 @@ import matplotlib.pyplot as plt
 from onn.lab_constants import SLM_PITCH_UM
 from onn.processing import masks
 from onn.processing.field import disk, from_amp_phase, gaussian, grid, pad
-from onn.simulation.elements import Aperture, FreeSpace, Lens, Slit, System
-from onn.simulation.ideal import Ideal4f, IdealFilter, IdealFourierTransform
-from onn.simulation.systems import circ, gauss, iris_at_fourier, rect
-from onn.simulation.view import show
+from onn.sim_table.elements import Aperture, FreeSpace, Lens, Slit, System
+from onn.sim_table.ideal import Ideal4f, IdealFilter, IdealFourierTransform
+from onn.sim_table.ops import circ, gauss, iris_at_fourier, rect
+from onn.sim_table.view import show
 
 _PERIOD = (16, 2, 128, 1)       # grating period in grid pixels (SLM pixels at the default pitch)
 _DEPTH = (1.0, 0.0, 1.5, 0.05)  # fraction of the full modulation (2π for blazed, π for binary)

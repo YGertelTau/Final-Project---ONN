@@ -65,12 +65,13 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
 
 ---
 
-## Simulation notebooks: wavefront → system H → image
+## Simulation notebooks (sim-table)
 
-No hardware needed. For point-and-click, open `notebooks/explorer.ipynb`: SLM phase mask and
-beam → free space z1 → iris / lens / Fourier filter → free space z2 → sensor, all chosen from
-dropdowns and sliders, with every plane shown. For your own code, start from `notebooks/wavefront_lab.ipynb`. API:
-[`onn/simulation/systems.md`](onn/simulation/systems.md).
+No hardware needed. Read the [sim-table guide](docs/simulation_guide.md) first.
+- `notebooks/explorer.ipynb`: point and click. SLM mask and beam → z1 → iris / lens / filter →
+  z2 → sensor, from dropdowns and sliders.
+- `notebooks/system_builder.ipynb`: model a setup part by part and compare it with the ideal
+  model. Copy it to `scratch\` to make it your own.
 
 Once per venv, so notebooks use the venv's Python even when Jupyter is started without
 activating it (otherwise: `No module named 'onn'` in the notebook):
@@ -99,10 +100,10 @@ python onn\processing\fourier_spatial.py selftest
 ## source_placement: which table hole for a beam source at tilt θ
 
 ```powershell
-python onn\simulation\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
-python onn\simulation\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
-python onn\simulation\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
-python onn\simulation\source_placement.py selftest
+python onn\sim_table\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
+python onn\sim_table\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
+python onn\sim_table\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
+python onn\sim_table\source_placement.py selftest
 ```
 
 `-p` is the hole pitch: 25 (metric table) or 25.4 (imperial). `--off-side/--off-back`:

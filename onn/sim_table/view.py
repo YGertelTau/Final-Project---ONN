@@ -77,7 +77,7 @@ def _selftest():
     import matplotlib
     matplotlib.use("Agg")
     from onn.processing.field import from_amp_phase, gaussian, grid, vortex
-    from onn.simulation.systems import circ
+    from onn.sim_table.ops import circ
 
     g = grid((64, 64), dx_mm=0.01)
     u = from_amp_phase(g, gaussian(g, 0.1), vortex(g))

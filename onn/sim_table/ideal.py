@@ -17,8 +17,8 @@ All are elements (Field -> Field), so they drop into a System like any part.
 import numpy as np
 
 from onn.processing.field import Field, pad, resample
-from onn.simulation.elements import Element
-from onn.simulation.systems import filter_H, four_f, fourier_lens, fourier_lens_on
+from onn.sim_table.elements import Element
+from onn.sim_table.ops import filter_H, four_f, fourier_lens, fourier_lens_on
 
 
 class IdealFilter(Element):
@@ -135,7 +135,7 @@ def compare(practical, ideal, u, plot=True, **show_kw):
            "rel_rms": float(np.sqrt(np.vdot(diff, diff).real / max(na, 1e-300))),
            "power_ratio": b.power / max(a.power, 1e-300)}
     if plot:
-        from onn.simulation.view import show
+        from onn.sim_table.view import show
         show(a, b * c, a.with_u(diff), titles=[f"practical: {_label(practical)}",
              f"ideal: {_label(ideal)}", f"difference (rel. RMS {out['rel_rms']:.2g})"], **show_kw)
     return out
@@ -145,8 +145,8 @@ def _selftest():
     import warnings
     from onn.processing.field import disk, from_amp_phase, gaussian, grid, tilt
     from onn.processing.masks import sinusoidal
-    from onn.simulation.elements import Aperture, FreeSpace, Lens, System
-    from onn.simulation.systems import iris_at_fourier, rect
+    from onn.sim_table.elements import Aperture, FreeSpace, Lens, System
+    from onn.sim_table.ops import iris_at_fourier, rect
 
     f = 200.0
     g = grid((1024, 1024), 0.008)                       # 8 mm frame: room for every plane

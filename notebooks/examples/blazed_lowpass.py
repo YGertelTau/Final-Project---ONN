@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from onn.processing.field import from_amp_phase, grid, tilt  # noqa: E402
-from onn.simulation.systems import circ, filter_H, gauss  # noqa: E402
+from onn.sim_table.ops import circ, filter_H, gauss  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 

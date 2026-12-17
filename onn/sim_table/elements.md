@@ -1,19 +1,10 @@
-# elements and ideal: plug-and-play optical systems
+# elements and ideal: parts and ideal models of sim-table
 
-Build a setup part by part, the way it sits on the table, and compare it with the
-closed-form model from the whiteboard. Start in
+Reference. New to sim-table? Read the [guide](../../docs/simulation_guide.md) first; it has
+the concepts, conventions and recipes. The worked example is
 [`notebooks/system_builder.ipynb`](../../notebooks/system_builder.ipynb).
 
-## Three kinds of thing
-
-| Kind | What it is | Where |
-|---|---|---|
-| **Field** | the light: `u = A·e^{jφ}` on a mm grid. Intensity `u.I`, power `u.power` and spectrum `u.spectrum()` are derived from it | [`processing/field.py`](../processing/field.py) |
-| **Mask** | data: a phase array (radians) you design and send to an SLM, real or simulated | [`processing/masks.py`](../processing/masks.py), plus `bolduc_phase` and `grating_carrier` in [`complex_encoding.py`](../processing/complex_encoding.py) |
-| **Element** | something that acts on light: a callable `Field -> Field` | [`elements.py`](elements.py) (physical), [`ideal.py`](ideal.py) (closed form) |
-
-A mask becomes light only through an element: `slm.set_phase(mask)` and then `slm(u)`. The
-same `set_phase` call drives the real SLM (`MeadowlarkHDMI`).
+Field, mask, part, system and ideal model are defined in [guide §3](../../docs/simulation_guide.md#3-the-concepts).
 
 ## Physical parts ([`elements.py`](elements.py))
 
@@ -58,18 +49,5 @@ The 2f "Fourier lens" is not a part. It is a lens at the right distances, and it
 is `IdealFourierTransform`. That model is also the efficient way to land exactly on a camera
 grid (`shape`, `dx_mm`).
 
-## Sampling, the usual traps
-- **The FFT frame is periodic.** A finite beam that travels needs room around it: build a
-  larger grid, or `pad`. `FreeSpace` warns when it doesn't have that room.
-- **A lens phase aliases** beyond r = λf/(2·dx), which is 7.9 mm for f = 200 mm at 8 µm.
-  `Lens` warns.
-- **A hard, pixelated edge** (an aperture or pinhole) contains detail up to the Nyquist
-  frequency. Approximations then look worse than they are for a real part; use a soft edge
-  when comparing them.
-
-## Adding a part
-- **Thin** (it acts where it sits): subclass `Mask` and define `transmittance(g)`.
-- **Anything else:** subclass `Element` and define `__call__(u)`.
-- **A closed-form model** goes in `ideal.py` with its assumptions in the docstring.
-- Add a check to the module's `_selftest`, against an analytic result or the practical
-  counterpart.
+Sampling traps (padding, lens aliasing, hard edges) and how to add a part or model:
+[guide §7–8](../../docs/simulation_guide.md#7-pitfalls).

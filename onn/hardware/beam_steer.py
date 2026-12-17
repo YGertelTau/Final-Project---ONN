@@ -377,8 +377,8 @@ def _selftest():
 
     # the same scan + centre on the simulated bench (lens physics, 15 % short LUT depth):
     # the gain must come out as λf/(pitch_slm·pitch_cam), the axis where the bench puts it
-    from onn.simulation.bench import bench_scene, steering_gain_px
-    from onn.simulation.elements import SLM
+    from onn.sim_table.bench import bench_scene, steering_gain_px
+    from onn.sim_table.elements import SLM
     sim = SLM(phase_depth=0.85)
     sim_cam = FakeCamera(bench_scene(sim, f_mm=230.0, axis_px=(500, 400)), exposure_us=40)
     sim_cal, _ = scan(sim, sim_cam, settle_s=0, verbose=False)

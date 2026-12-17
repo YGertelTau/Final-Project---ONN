@@ -3,17 +3,20 @@
 Tools, analyses, and notes supporting the optical neural network final project
 (SLM-based Fourier-optics system).
 
+**Simulating? Start with the [sim-table guide](docs/simulation_guide.md).**
+
 ## Layout
 
 ```
 onn/                  the Python package (pip install -e .[lab]); one module + one <module>.md per tool
   processing/         algorithms that run unchanged on simulated or measured data
                       (fields, Bolduc encoding, spot finding, angle↔position)
-  simulation/         the physics that stands in for the bench: systems H(fx,fy), lenses,
-                      propagation, plotting, simulated SLM/camera
+  sim_table/          "sim-table", the virtual optical table: parts (lenses, irises, free space,
+                      SLM, camera) chained in a System, ideal models to compare, plots, bench
   hardware/           drivers and lab scripts; each script's simulated test (_selftest) lives in it
   lab_constants.py    SLM / camera / laser numbers shared by simulation and hardware
-notebooks/            interactive work (JupyterLab): system_builder.ipynb (parts → System, practical vs ideal), explorer.ipynb (dropdowns), wavefront_lab.ipynb (functions)
+notebooks/            simulations built and run in JupyterLab (no library code): system_builder, explorer, bolduc_on_bench
+docs/simulation_guide.md  start here for simulation
 docs/theory/          cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
 MPLC_design/          planned optical system: drawing, README (light path), PLAN (work plan)
@@ -23,7 +26,7 @@ COMMANDS.md           command cheat sheet for running the tools from PowerShell
 ```
 
 Where new code goes: if the same function should run on a camera frame and on a simulated
-one, it is `processing/`. If it models the optics, it is `simulation/`. If it opens a device,
+one, it is `processing/`. If it models the optics, it is `sim_table/`. If it opens a device,
 it is `hardware/`, with a `_selftest` that drives it against simulated devices. `pytest` runs
 every `_selftest`.
 
@@ -34,11 +37,10 @@ To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMA
 
 | Tool | Docs | Purpose |
 |---|---|---|
-| `systems` | [`onn/simulation/systems.md`](onn/simulation/systems.md) | Wavefront simulation in system-theory terms: `Field` (A·e^{jφ} on a mm grid), transfer functions H(fx,fy), propagation, 2f / 4f, plots. Start in `notebooks/wavefront_lab.ipynb`. |
-| `elements` / `ideal` | [`onn/simulation/elements.md`](onn/simulation/elements.md) | Plug-and-play optics: physical parts (`FreeSpace`, `Lens` with aperture, `Aperture`, `SLM`, `Camera`) chained in a `System`, and closed-form ideal models (`IdealFilter`, `Ideal4f`, `IdealFourierTransform`, `Fresnel`, `Fraunhofer`) with `compare`. Start in `notebooks/system_builder.ipynb`. |
-| `bench` | [`onn/simulation/bench.py`](onn/simulation/bench.py) | Simulated SLM → lens → Zelux camera; hardware scripts run against it unchanged (`notebooks/bolduc_on_bench.ipynb`). |
+| sim-table | [guide](docs/simulation_guide.md) | The virtual optical table. Parts (`FreeSpace`, `Lens` with aperture, `Aperture`, `SLM`, `Camera`) chained in a `System`, ideal models (`IdealFilter`, `Ideal4f`, `Fresnel`, `Fraunhofer`, ...) with `compare`. Reference: [`elements.md`](onn/sim_table/elements.md) (parts, models), [`ops.md`](onn/sim_table/ops.md) (functions). Start in `notebooks/system_builder.ipynb`. |
+| `bench` | [`onn/sim_table/bench.py`](onn/sim_table/bench.py) | Simulated SLM → lens → Zelux camera; hardware scripts run against it unchanged (`notebooks/bolduc_on_bench.ipynb`). |
 | `fourier_spatial` | [`onn/processing/fourier_spatial.md`](onn/processing/fourier_spatial.md) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
-| `source_placement` | [`onn/simulation/source_placement.md`](onn/simulation/source_placement.md) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
+| `source_placement` | [`onn/sim_table/source_placement.md`](onn/sim_table/source_placement.md) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |
 | `complex_encoding` | [`onn/processing/complex_encoding.md`](onn/processing/complex_encoding.md) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |
 | `zelux` | [`onn/hardware/zelux.md`](onn/hardware/zelux.md) | Thorlabs Zelux CS165CU1 camera adapter (raw Bayer frames), `FakeCamera` for tests, and the live-view window. |
 | `spots` | [`onn/processing/spots.py`](onn/processing/spots.py) | Bayer helpers, blob finding and the spot signal with saturation guard; the same code on real and simulated frames. |

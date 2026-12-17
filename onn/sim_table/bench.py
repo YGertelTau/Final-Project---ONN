@@ -5,8 +5,8 @@ Hardware scripts run unchanged against it, so a lab algorithm can be tested on t
 before the optical table:
 
     from onn.hardware.zelux import FakeCamera
-    from onn.simulation.elements import SLM
-    from onn.simulation.bench import bench_scene
+    from onn.sim_table.elements import SLM
+    from onn.sim_table.bench import bench_scene
     slm = SLM(phase_depth=0.9)                      # a 10 % LUT error leaves 0th / −1 orders
     cam = FakeCamera(bench_scene(slm, f_mm=230), exposure_us=40)
     cal, _ = beam_steer.scan(slm, cam, settle_s=0)
@@ -26,8 +26,8 @@ import numpy as np
 
 from onn.lab_constants import CAMERA_PITCH_UM
 from onn.processing.field import from_amp_phase, from_slm, gaussian
-from onn.simulation.elements import SLM
-from onn.simulation.systems import fourier_lens_on
+from onn.sim_table.elements import SLM
+from onn.sim_table.ops import fourier_lens_on
 
 
 def bench_scene(slm, f_mm=230.0, beam_w_mm=1.0, axis_px=None, flux=12.0, window_px=384,
