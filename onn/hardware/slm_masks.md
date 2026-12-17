@@ -136,7 +136,7 @@ It is not a characterisation of the SLM: alignment, LUT and optics are all still
 | vortex l=1, phase mask vs complex (Bolduc) mask | same donut in both paths (sum 2050 vs 1961, core dip 0.35 vs 0.63 for the plain spot) |
 | vortex l=2 | larger ring, as expected |
 | complex mask, amplitude 1 | same as the plain grating |
-| +1 power vs amplitude a (Bolduc) | 0.30 / 0.11 / 0.033 at a = 0.75 / 0.5 / 0.25; ideal a² is 0.56 / 0.25 / 0.063. One preliminary run, cause open; see [complex_encoding](../complex_encoding/README.md#limitations). |
+| +1 power vs amplitude a (Bolduc) | 0.30 / 0.11 / 0.033 at a = 0.75 / 0.5 / 0.25; ideal a² is 0.56 / 0.25 / 0.063. One preliminary run, cause open; see [complex_encoding](../processing/complex_encoding.md#limitations). |
 
 ## Lab workflow
 
