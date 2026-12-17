@@ -5,12 +5,13 @@ Hardware scripts run unchanged against it, so a lab algorithm can be tested on t
 before the optical table:
 
     from onn.hardware.zelux import FakeCamera
-    from onn.simulation.bench import SimSLM, bench_scene
-    slm = SimSLM(phase_depth=0.9)                    # a 10 % LUT error leaves 0th / −1 orders
+    from onn.simulation.elements import SLM
+    from onn.simulation.bench import bench_scene
+    slm = SLM(phase_depth=0.9)                      # a 10 % LUT error leaves 0th / −1 orders
     cam = FakeCamera(bench_scene(slm, f_mm=230), exposure_us=40)
     cal, _ = beam_steer.scan(slm, cam, settle_s=0)
 
-SimSLM has the surface the scripts use: `write_pattern(gray)` like MeadowlarkSLM and
+elements.SLM has the surface the scripts use: `write_pattern(gray)` like MeadowlarkSLM and
 `set_phase(phase)` like MeadowlarkHDMI, plus `shape` and `pattern`. bench_scene(...) is the
 camera scene: SLM phase → Gaussian illumination → fourier_lens_on the camera grid → |U|²
 in counts/µs. FakeCamera adds the Bayer filter, noise and saturation.
@@ -23,35 +24,10 @@ camera px per cycle/SLM px).
 
 import numpy as np
 
-from onn.lab_constants import CAMERA_PITCH_UM, SLM_BITS, SLM_SHAPE
+from onn.lab_constants import CAMERA_PITCH_UM
 from onn.processing.field import from_amp_phase, from_slm, gaussian
+from onn.simulation.elements import SLM
 from onn.simulation.systems import fourier_lens_on
-
-_LEVELS = 2 ** SLM_BITS
-
-
-class SimSLM:
-    """A phase-only SLM. phase_depth < 1 models a LUT that reaches only phase_depth·2π."""
-
-    def __init__(self, shape=SLM_SHAPE, phase_depth=1.0):
-        self.shape = tuple(shape)
-        self.phase_depth = phase_depth
-        self.pattern = np.zeros(self.shape, np.uint16)
-
-    def write_pattern(self, gray):
-        gray = np.asarray(gray)
-        if gray.shape != self.shape:
-            raise ValueError(f"pattern shape {gray.shape} != SLM shape {self.shape}")
-        self.pattern = gray
-
-    def set_phase(self, phase, settle=False):
-        """Radians → gray, wrapped (sign convention: gray increases with phase)."""
-        frac = np.mod(np.asarray(phase, float), 2 * np.pi) / (2 * np.pi)
-        self.write_pattern(np.round(frac * _LEVELS).astype(np.uint16) % _LEVELS)
-
-    @property
-    def phase(self):
-        return self.pattern * (2 * np.pi * self.phase_depth / _LEVELS)
 
 
 def bench_scene(slm, f_mm=230.0, beam_w_mm=1.0, axis_px=None, flux=12.0, window_px=384,
@@ -93,7 +69,7 @@ def steering_gain_px(f_mm=230.0, cam_pitch_um=CAMERA_PITCH_UM, slm_pitch_um=None
 
 
 def _selftest():
-    slm = SimSLM(shape=(256, 256))
+    slm = SLM(shape=(256, 256))
     scene = bench_scene(slm, f_mm=230.0, beam_w_mm=0.4, axis_px=(60, 40), window_px=256)
     shape = (120, 160)
 

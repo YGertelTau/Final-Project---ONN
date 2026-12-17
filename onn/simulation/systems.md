@@ -51,7 +51,7 @@ show(u, out, titles=["in", "out"], f_max=30)
 
 ## The simulated bench
 
-[`bench.py`](bench.py) puts the lab in front of this model. `SimSLM` takes the same
+[`bench.py`](bench.py) puts the lab in front of this model. `elements.SLM` takes the same
 `write_pattern` / `set_phase` calls as the real SLM. `bench_scene(slm, f_mm)` images it onto
 the Zelux grid with `fourier_lens_on` (a matrix DFT sampled at the camera pitch), and
 `FakeCamera` adds Bayer, noise and saturation. Hardware scripts run on it unchanged:

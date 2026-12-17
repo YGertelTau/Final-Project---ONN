@@ -205,6 +205,22 @@ def pad(field, shape):
     return field.with_u(out)
 
 
+def resample(field, shape, dx_mm, center_mm=(0.0, 0.0)):
+    """The field on another grid (shape, pitch dx_mm, centred at center_mm = (x, y)), by
+    bilinear interpolation of the real and imaginary parts; zero outside the source frame.
+    shortcut: bilinear smears a phase that turns > ~1 rad per source pixel and doesn't
+    integrate over the new pixel; use an exact model's own output grid when one exists."""
+    from scipy.ndimage import map_coordinates
+    y = (np.arange(shape[0]) - shape[0] // 2) * dx_mm + center_mm[1]
+    x = (np.arange(shape[1]) - shape[1] // 2) * dx_mm + center_mm[0]
+    rows = y[:, None] / field.dx_mm + field.shape[0] // 2      # source pixel coordinates
+    cols = x[None, :] / field.dx_mm + field.shape[1] // 2
+    coords = np.broadcast_arrays(rows, cols)
+    u = sum(f * map_coordinates(p(field.u), coords, order=1, cval=0.0)
+            for f, p in ((1, np.real), (1j, np.imag)))
+    return Field(u, dx_mm, field.wavelength_nm)
+
+
 def _selftest():
     g = grid((64, 96), dx_mm=0.01)
     # origin at the centre pixel, frequencies centred on DC
@@ -232,6 +248,13 @@ def _selftest():
     # transmittance and superposition keep the grid
     assert (u * 2.0).dx_mm == u.dx_mm and np.allclose((u + u).u, 2 * u.u)
     assert np.isclose(gaussian(g, 0.1).max(), 1.0) and disk(g, 0.05).sum() > 0
+
+    # resample onto the same grid is the identity; onto a finer grid a smooth beam keeps
+    # its shape (and its peak at the origin)
+    b = from_amp_phase(g, gaussian(g, 0.15))
+    assert np.allclose(resample(b, b.shape, b.dx_mm).u, b.u)
+    fine = resample(b, (100, 100), 0.004)
+    assert np.allclose(fine.u, gaussian(fine, 0.15), atol=0.01)
 
     s = from_slm(np.zeros((4, 6)))
     assert np.isclose(s.dx_mm, SLM_PITCH_UM * 1e-3)

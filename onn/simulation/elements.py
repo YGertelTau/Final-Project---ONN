@@ -1,0 +1,295 @@
+"""
+Physical parts of an optical setup. Each is an element: a callable Field -> Field, defined in
+physical units, that takes its grid from the field it receives. Compose them with System:
+
+    setup = System(slm, FreeSpace(100), Lens(200, aperture_mm=10), Aperture(0.3), FreeSpace(200))
+    u_out = setup(u_in)          # setup.show(u_in) plots every plane
+    img   = Camera().capture(u_out)
+
+These model what is on the table. Closed-form shortcuts of whole subsystems (an ideal 2f
+Fourier transform, an ideal 4f filter, the Fresnel and Fraunhofer approximations) are in
+ideal.py; ideal.compare puts the two side by side.
+
+New part: subclass Mask and define transmittance(g) for anything thin (it acts where it
+sits, u·t), or Element with __call__ for anything else. Add a check to _selftest.
+"""
+
+import warnings
+
+import numpy as np
+
+from onn.lab_constants import (CAMERA_MAX_COUNT, CAMERA_PITCH_UM, CAMERA_SHAPE, SLM_BITS,
+                               SLM_PITCH_UM, SLM_SHAPE)
+from onn.processing.field import Field, disk, pad, quadratic, resample
+from onn.simulation.systems import propagate
+
+_LEVELS = 2 ** SLM_BITS
+
+
+class Element:
+    """Base: a callable Field -> Field whose repr lists its parameters."""
+
+    def __call__(self, u):
+        raise NotImplementedError
+
+    def __repr__(self):
+        params = ", ".join(f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v!r}"
+                           for k, v in vars(self).items() if not k.startswith("_"))
+        return f"{type(self).__name__}({params})"
+
+
+class FreeSpace(Element):
+    """
+    Propagation by z through free space: the exact scalar solution (angular spectrum, the
+    same physics as Rayleigh–Sommerfeld). FFT-based, so the frame is periodic: light that
+    spreads past the edge comes back in on the other side. That is right for a periodic field
+    (an infinite grating) and an artifact for a finite beam: pad the field. It warns when
+    more than 1 % of the spectrum is past the frequency whose light can leave the frame.
+    """
+
+    def __init__(self, z_mm):
+        self.z_mm = z_mm
+
+    def __call__(self, u):
+        if not self.z_mm:
+            return u
+        # light at frequency f moves λ·z·f sideways: past half the frame it wraps
+        f_lim = u.shape[1] * u.dx_mm / (2 * u.wavelength_mm * abs(self.z_mm))
+        P = np.abs(u.spectrum()) ** 2
+        outside = P[u.FX ** 2 + u.FY ** 2 > f_lim ** 2].sum() / max(P.sum(), 1e-300)
+        if outside > 0.01:
+            warnings.warn(f"{self!r}: {outside:.0%} of the light can travel past the frame edge "
+                          "and wraps around (right only for a periodic field); pad the field",
+                          stacklevel=2)
+        return propagate(u, self.z_mm)
+
+
+class Mask(Element):
+    """A thin element: u_out = u · t(x, y). Mask(fn, **p) uses t = fn(grid, **p)."""
+
+    def __init__(self, fn=None, **params):
+        self._fn, self.params = fn, params
+        if fn is not None:
+            self.fn = fn.__name__
+
+    def transmittance(self, g):
+        return self._fn(g, **self.params)
+
+    def __call__(self, u):
+        return u * self.transmittance(u)
+
+
+class Aperture(Mask):
+    """A circular iris: clear inside radius_mm, opaque outside."""
+
+    def __init__(self, radius_mm, x0_mm=0.0, y0_mm=0.0):
+        self.radius_mm, self.x0_mm, self.y0_mm = radius_mm, x0_mm, y0_mm
+
+    def transmittance(self, g):
+        return disk(g, self.radius_mm, self.x0_mm, self.y0_mm)
+
+
+class Slit(Mask):
+    """A slit along y: clear for |x − x0| ≤ half_width_mm."""
+
+    def __init__(self, half_width_mm, x0_mm=0.0):
+        self.half_width_mm, self.x0_mm = half_width_mm, x0_mm
+
+    def transmittance(self, g):
+        return (np.abs(g.X - self.x0_mm) <= self.half_width_mm).astype(float)
+
+
+class Lens(Mask):
+    """
+    A thin lens of focal length f (> 0 converging), clipped to a clear aperture of radius
+    aperture_mm (None: unlimited). The quadratic phase must be sampled: its local frequency
+    r/(λf) has to stay under 1/(2·dx); it warns when the lens is wider than that.
+    """
+
+    def __init__(self, f_mm, aperture_mm=None):
+        self.f_mm, self.aperture_mm = f_mm, aperture_mm
+
+    def transmittance(self, g):
+        r_max = self.aperture_mm or np.hypot(g.x_mm[0], g.y_mm[0])
+        r_ok = g.wavelength_mm * abs(self.f_mm) / (2 * g.dx_mm)
+        if r_max > r_ok:
+            warnings.warn(f"{self!r}: the lens phase aliases beyond r = {r_ok:.2f} mm on this "
+                          "grid; use a finer grid, a smaller aperture or a longer f", stacklevel=3)
+        t = np.exp(1j * quadratic(g, self.f_mm))
+        return t if self.aperture_mm is None else t * disk(g, self.aperture_mm)
+
+
+class SLM(Mask):
+    """
+    A phase-only SLM with the hardware's surface: write_pattern(gray) like MeadowlarkSLM,
+    set_phase(radians) like MeadowlarkHDMI, and the phase it shows. phase_depth < 1 models a
+    LUT that only reaches phase_depth·2π. As an element it applies e^{jφ}, centred on the
+    field; light outside the SLM area is lost. The field's pitch must be the SLM's.
+    """
+
+    def __init__(self, shape=SLM_SHAPE, pitch_um=SLM_PITCH_UM, phase_depth=1.0):
+        self.shape = tuple(shape)
+        self.pitch_um = pitch_um
+        self.phase_depth = phase_depth
+        self.pattern = np.zeros(self.shape, np.uint16)
+
+    def write_pattern(self, gray):
+        gray = np.asarray(gray)
+        if gray.shape != self.shape:
+            raise ValueError(f"pattern shape {gray.shape} != SLM shape {self.shape}")
+        self.pattern = gray
+
+    def set_phase(self, phase, settle=False):
+        """Radians → gray, wrapped (sign convention: gray increases with phase)."""
+        frac = np.mod(np.asarray(phase, float), 2 * np.pi) / (2 * np.pi)
+        self.write_pattern(np.round(frac * _LEVELS).astype(np.uint16) % _LEVELS)
+
+    @property
+    def phase(self):
+        return self.pattern * (2 * np.pi * self.phase_depth / _LEVELS)
+
+    def transmittance(self, g):
+        if not np.isclose(g.dx_mm, self.pitch_um * 1e-3):
+            raise ValueError(f"field pitch {g.dx_mm * 1e3:g} µm != SLM pitch {self.pitch_um:g} µm")
+        slm = Field(np.exp(1j * self.phase), g.dx_mm, g.wavelength_nm)
+        return pad(slm, g.shape).u
+
+    def __repr__(self):
+        return f"SLM(shape={self.shape}, pitch_um={self.pitch_um:g}, phase_depth={self.phase_depth:g})"
+
+
+class System(Element):
+    """Parts in the order light meets them. A System is an element, so systems nest.
+    `parts` is a plain list: edit it to swap a part."""
+
+    def __init__(self, *parts):
+        self.parts = list(parts)
+
+    def __call__(self, u):
+        for p in self.parts:
+            u = p(u)
+        return u
+
+    def trace(self, u):
+        """[(label, field)] for the input and after every part."""
+        planes = [("input", u)]
+        for p in self.parts:
+            u = p(u)
+            planes.append((f"after {p!r}", u))
+        return planes
+
+    def show(self, u, **kw):
+        """view.show of every plane (x_max_mm=, f_max= zoom). Returns the figure."""
+        from onn.simulation.view import show
+        labels, fields = zip(*self.trace(u))
+        return show(*fields, titles=list(labels), **kw)
+
+    def __repr__(self):
+        return "System(\n" + "".join(f"    {p!r},\n" for p in self.parts) + ")"
+
+
+class Camera:
+    """
+    A camera: intensity sampled on its pixel grid, in counts, clipped at max_count.
+    counts = gain · I · pixel area, so with gain = 1 the total counts equal the field's power
+    while nothing saturates. center_mm is the field point the sensor centre sees.
+    Not an element: it ends the light path.
+    shortcut: point-samples I (bilinear), no pixel integration, Bayer filter or noise;
+    hardware/zelux.FakeCamera + bench.bench_scene model those for the lab scripts.
+    """
+
+    def __init__(self, shape=CAMERA_SHAPE, pitch_um=CAMERA_PITCH_UM, gain=1.0,
+                 max_count=CAMERA_MAX_COUNT, center_mm=(0.0, 0.0)):
+        self.shape, self.pitch_um, self.gain = tuple(shape), pitch_um, gain
+        self.max_count, self.center_mm = max_count, center_mm
+
+    def capture(self, u):
+        p = self.pitch_um * 1e-3
+        I = resample(u.with_u(u.I), self.shape, p, self.center_mm).u.real
+        return np.clip(self.gain * I * p ** 2, 0, self.max_count)
+
+    def pixel_of(self, x_mm, y_mm):
+        """(col, row) of the pixel that sees field point (x, y)."""
+        p = self.pitch_um * 1e-3
+        return ((x_mm - self.center_mm[0]) / p + self.shape[1] // 2,
+                (y_mm - self.center_mm[1]) / p + self.shape[0] // 2)
+
+    __repr__ = Element.__repr__
+
+
+def _selftest():
+    from onn.processing.field import from_amp_phase, gaussian, grid, tilt
+    from onn.processing.masks import blazed
+
+    g = grid((128, 128), SLM_PITCH_UM * 1e-3)
+    beam = from_amp_phase(g, gaussian(g, 0.2))
+
+    # thin parts: an iris passes the analytic Gaussian fraction; a Mask(fn) is the same thing
+    a = Aperture(0.1)(beam)
+    assert np.isclose(a.power / beam.power, 1 - np.exp(-2 * 0.1 ** 2 / 0.2 ** 2), rtol=0.05)
+    assert np.allclose(Mask(disk, radius_mm=0.1)(beam).u, a.u)
+    assert np.isclose(Slit(1.0)(beam).power, beam.power)
+    assert "radius_mm=0.1" in repr(Aperture(0.1))
+
+    # FreeSpace z = 0 is the identity; z then −z returns the field
+    assert FreeSpace(0)(beam) is beam
+    assert np.allclose(FreeSpace(-20)(FreeSpace(20)(beam)).u, beam.u, atol=1e-9)
+
+    # a lens focuses a Gaussian beam to its waist at f/(1 + (f/zR)²) (= f only when the
+    # Rayleigh range zR = πw²/λ ≫ f; here zR ≈ 790 mm so the focus sits ~38 mm short of f)
+    f = 300.0
+    big = grid((256, 256), 0.008)
+    b = from_amp_phase(big, gaussian(big, 0.4))
+    zR = np.pi * 0.4 ** 2 / big.wavelength_mm
+    zs = np.arange(240.0, 300.0, 2.0)
+    z_peak = zs[np.argmax([System(Lens(f), FreeSpace(z))(b).I.max() for z in zs])]
+    assert abs(z_peak - f / (1 + (f / zR) ** 2)) <= 2, z_peak
+    with warnings.catch_warnings(record=True) as w:   # f = 20 mm aliases on an 8 µm grid
+        warnings.simplefilter("always")
+        Lens(20.0)(b)
+        assert any("aliases" in str(x.message) for x in w)
+
+    # System: nesting equals the flat chain; trace has one plane per part
+    flat_sys = System(Aperture(0.3), FreeSpace(50), Lens(200))
+    nested = System(System(Aperture(0.3), FreeSpace(50)), Lens(200))
+    assert np.allclose(flat_sys(beam).u, nested(beam).u)
+    assert len(flat_sys.trace(beam)) == 4
+
+    # SLM: set_phase → phase round-trips to a gray level; a short LUT leaves a 0th order;
+    # the field must be on the SLM pitch; outside the SLM area there is no light
+    slm = SLM(shape=(128, 128))
+    phi = blazed(g, 16)
+    slm.set_phase(phi)
+    err = np.angle(np.exp(1j * (slm.phase - phi)))
+    assert np.abs(err).max() <= np.pi / _LEVELS + 1e-12
+    flat_u = from_amp_phase(g, 1.0)
+    P = np.abs(slm(flat_u).spectrum()) ** 2
+    assert P[64, 64] / P.sum() < 1e-6
+    slm.phase_depth = 0.8
+    P = np.abs(slm(flat_u).spectrum()) ** 2
+    assert P[64, 64] / P.sum() > 0.03
+    try:
+        slm(from_amp_phase(grid((128, 128), 0.01), 1.0))
+        assert False, "pitch mismatch must raise"
+    except ValueError:
+        pass
+    wide = slm(from_amp_phase(grid((256, 256), g.dx_mm), 1.0))
+    assert np.isclose(wide.power, flat_u.power)
+
+    # Camera: counts sum to the power (gain 1, no saturation); a tilted beam's focus lands on
+    # the predicted pixel, x = λ·f·fx
+    fx = 3.0
+    g4 = grid((512, 512), 0.008)                   # 4 mm frame: the spot at 0.57 mm stays inside
+    spot = System(Lens(f), FreeSpace(f))(from_amp_phase(g4, gaussian(g4, 0.4), tilt(g4, fx)))
+    cam = Camera(shape=(400, 700), max_count=np.inf)
+    img = cam.capture(spot)
+    assert np.isclose(img.sum(), spot.power, rtol=0.02), (img.sum(), spot.power)
+    iy, ix = np.unravel_index(np.argmax(img), img.shape)
+    px, py = cam.pixel_of(g4.wavelength_mm * f * fx, 0.0)
+    assert abs(ix - px) <= 2 and abs(iy - py) <= 1, (ix, iy, px, py)
+    assert Camera(gain=1e9, max_count=10).capture(spot).max() == 10       # saturates
+    print("selftest OK")
+
+
+if __name__ == "__main__":
+    _selftest()
