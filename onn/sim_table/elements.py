@@ -156,8 +156,11 @@ class SLM(Mask):
     def transmittance(self, g):
         if not np.isclose(g.dx_mm, self.pitch_um * 1e-3):
             raise ValueError(f"field pitch {g.dx_mm * 1e3:g} µm != SLM pitch {self.pitch_um:g} µm")
-        slm = Field(np.exp(1j * self.phase), g.dx_mm, g.wavelength_nm)
-        return pad(slm, g.shape).u
+        # crop to the part the field covers before exp (a frame-sized window, not 1200×1920)
+        win = tuple(slice(n // 2 - min(n, m) // 2, n // 2 - min(n, m) // 2 + min(n, m))
+                    for n, m in zip(self.shape, g.shape))
+        phase = self.pattern[win] * (2 * np.pi * self.phase_depth / _LEVELS)
+        return pad(Field(np.exp(1j * phase), g.dx_mm, g.wavelength_nm), g.shape).u
 
     def __repr__(self):
         return f"SLM(shape={self.shape}, pitch_um={self.pitch_um:g}, phase_depth={self.phase_depth:g})"

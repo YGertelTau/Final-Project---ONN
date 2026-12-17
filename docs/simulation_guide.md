@@ -106,7 +106,6 @@ than parts.
 | look around: try masks, irises, distances with sliders | `notebooks/explorer.ipynb` |
 | model a specific setup part by part, and compare it with the textbook | `notebooks/system_builder.ipynb` (copy it to `scratch/`) |
 | test a lab script (beam steering, LUT) against simulated optics | `onn/sim_table/bench.py` + `FakeCamera`; `notebooks/bolduc_on_bench.ipynb` |
-| the plain functions under the parts (filter_H, propagate, fourier_lens, four_f, H shapes) | `onn/sim_table/ops.py` ([ops.md](../onn/sim_table/ops.md)) |
 | reference for parts and ideal models | [elements.md](../onn/sim_table/elements.md), or `help(Lens)` / `Lens?` in a notebook |
 | the optics theory behind it | [fourier_optics_primer.md](theory/fourier_optics_primer.md) |
 
@@ -180,6 +179,8 @@ ghosts = blobs(frame, min_signal=5, rel_threshold=0.01)   # also weak orders (0t
   f/(1 + (f/z_R)²), with z_R = πw²/λ. That is a real effect, not a bug.
 - **The SLM must match the grid.** `SLM` needs the field on its pitch, and light outside its
   area is lost.
+- **Scalar, monochromatic, thin parts only.** No polarization, no bandwidth, no thick
+  lenses or aberrations.
 - **Autoreload has limits.** It picks up edits to functions. After changing a class's
   structure, restart the kernel.
 
@@ -195,7 +196,8 @@ ghosts = blobs(frame, min_signal=5, rel_threshold=0.01)   # also weak orders (0t
 | A closed-form model | `ideal.py`, with its assumptions in the docstring |
 
 **Every addition needs a check in the module's `_selftest()`.** Check it against an analytic
-result, or against the practical counterpart. `pytest` runs every selftest; after an API
+result, or against the practical counterpart. `pytest` runs every selftest and every
+code block of this guide; after an API
 change, also execute the notebooks (`COMMANDS.md`).
 
 **Explorer dropdowns:** a new entry in `MASKS` / `AMPLITUDES` / `ELEMENTS` in
@@ -207,7 +209,7 @@ change, also execute the notebooks (`COMMANDS.md`).
 onn/processing/field.py      Field, grid, generators (gaussian, disk, tilt, vortex, quadratic), pad, resample
 onn/processing/masks.py      phase masks: blazed, binary, sinusoidal, vortex, lens_phase
 onn/processing/complex_encoding.py   Bolduc encoding of amplitude + phase on a phase-only SLM
-onn/sim_table/ops.py         the function layer: filter_H, H shapes, propagate, lens, fourier_lens, four_f
+onn/sim_table/ops.py         the function layer the parts wrap (internal; ops.md)
 onn/sim_table/elements.py    parts: FreeSpace, Lens, Aperture, Slit, Mask, SLM, System, Camera
 onn/sim_table/ideal.py       ideal models: IdealFilter, IdealFourierTransform, Ideal4f, Fresnel, Fraunhofer; compare
 onn/sim_table/view.py        show, show_H

@@ -13,8 +13,8 @@ before the optical table:
 
 elements.SLM has the surface the scripts use: `write_pattern(gray)` like MeadowlarkSLM and
 `set_phase(phase)` like MeadowlarkHDMI, plus `shape` and `pattern`. bench_scene(...) is the
-camera scene: SLM phase → Gaussian illumination → fourier_lens_on the camera grid → |U|²
-in counts/µs. FakeCamera adds the Bayer filter, noise and saturation.
+camera scene, built from sim-table's parts: a Gaussian beam → the SLM →
+IdealFourierTransform sampled on the camera grid → |U|² in counts/µs. FakeCamera adds the Bayer filter, noise and saturation.
 
 Model limits: an ideal thin lens at distance f, the SLM centred on the beam, no tilt or
 rotation between SLM and camera axes (the lab has a few degrees), and no stray light.
@@ -25,9 +25,9 @@ camera px per cycle/SLM px).
 import numpy as np
 
 from onn.lab_constants import CAMERA_PITCH_UM
-from onn.processing.field import from_amp_phase, from_slm, gaussian
+from onn.processing.field import from_amp_phase, gaussian, grid
 from onn.sim_table.elements import SLM
-from onn.sim_table.ops import fourier_lens_on
+from onn.sim_table.ideal import IdealFourierTransform
 
 
 def bench_scene(slm, f_mm=230.0, beam_w_mm=1.0, axis_px=None, flux=12.0, window_px=384,
@@ -41,21 +41,16 @@ def bench_scene(slm, f_mm=230.0, beam_w_mm=1.0, axis_px=None, flux=12.0, window_
     window_px : SLM pixels simulated around the beam (the rest is dark); keep it above
                 ~6·beam_w/pitch so the beam is not clipped
     """
-    rows, cols = slm.shape
-    h = window_px // 2
-    win = (slice(rows // 2 - h, rows // 2 + h), slice(cols // 2 - h, cols // 2 + h))
-    g = from_slm(np.zeros((2 * h, 2 * h)))
-    A = gaussian(g, beam_w_mm)
-    lam_f = g.wavelength_mm * f_mm
-    peak0 = (A.sum() * g.dx_mm ** 2 / lam_f) ** 2          # |U(0)|² for a flat SLM
+    g = grid((window_px, window_px), slm.pitch_um * 1e-3)   # the SLM element crops to this window
+    beam = from_amp_phase(g, gaussian(g, beam_w_mm))
+    peak0 = (beam.u.real.sum() * g.dx_mm ** 2 / (g.wavelength_mm * f_mm)) ** 2   # |U(0)|², flat SLM
     p = cam_pitch_um * 1e-3
 
     def scene(shape):
-        u = from_amp_phase(g, A, slm.phase[win])
         ax, ay = axis_px if axis_px is not None else (shape[1] // 2, shape[0] // 2)
         # camera pixel (col, row) sits at focal-plane (x, y) = ((col − ax)·p, (row − ay)·p)
         centre = ((shape[1] // 2 - ax) * p, (shape[0] // 2 - ay) * p)
-        return flux * fourier_lens_on(u, f_mm, shape, p, centre).I / peak0
+        return flux * IdealFourierTransform(f_mm, shape, p, centre)(slm(beam)).I / peak0
 
     return scene
 

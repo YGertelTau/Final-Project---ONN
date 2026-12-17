@@ -1,77 +1,27 @@
-# ops: the function layer of sim-table
+# ops: the function layer behind sim-table's parts
 
-Reference. New to sim-table? Read the [guide](../../docs/simulation_guide.md) first.
-To build a setup, use the parts and ideal models in [`elements.md`](elements.md); they
-wrap these functions. Use the functions directly for one-off operations on a field.
+**Use the parts, not these.** `FreeSpace`, `Lens`, `Aperture`, `IdealFilter`, `Ideal4f`
+and the rest ([`elements.md`](elements.md)) wrap these functions and are the documented way
+to build a setup. The [guide](../../docs/simulation_guide.md) covers conventions and
+pitfalls.
 
-A field `u(x,y) = A(x,y)·e^{jφ(x,y)}` ([`Field`](../processing/field.py)) goes through an
-optical system, and the system is linear and shift-invariant:
+The functions are here for code inside `onn` and for one-off operations on a field. Their
+arguments differ from the parts: an H here is an array on the field's grid, e.g.
+`four_f(u, f, pupil=iris_at_fourier(u, R, f))`, while the parts take a function plus its
+parameters.
 
-```
-u_out = h * u_in          impulse response h(x,y)        convolve_h(u, h)
-U_out = H · U_in          transfer function H(fx,fy)     filter_H(u, H)
-```
-
-Every function here is `Field -> Field` or builds an H on a field's grid. Units and
-conventions: [guide §4](../../docs/simulation_guide.md#4-conventions-all-in-one-place).
-
-## Building blocks
-
-| Kind | Function | What it is |
+| Function | Does | Part that wraps it |
 |---|---|---|
-| canvas | `grid(shape, dx_mm)` | unit plane wave; `g.X`, `g.Y` [mm], `g.FX`, `g.FY` [cycles/mm] |
-| A(x,y) | `gaussian(g, w_mm)`, `disk(g, r_mm)` | amplitudes |
-| φ(x,y) | `tilt(g, fx, fy)`, `quadratic(g, f_mm)`, `vortex(g, ℓ)` | phases [rad] |
-| field | `from_amp_phase(g, A, φ)`, `from_slm(phase)` | `A·e^{jφ}`; `from_slm` uses the SLM pitch |
-| H | `circ(g, cutoff, fx0, fy0)`, `gauss(g, σ, …)`, `rect(…)` | ideal / soft / slit stops; multiply to cascade |
-| H | `iris_at_fourier(g, R_mm, f_mm)` | a real iris of radius R at the focal plane of lens f: `circ` with cutoff `R/(λf)` |
-| H | `free_space(g, z_mm)` | angular-spectrum propagator |
-| system | `propagate(u, z)`, `lens(u, f)` | free space; thin-lens phase |
-| system | `fourier_lens(u, f)` | 2f: the focal-plane field `U(x/λf, y/λf)/(jλf)`, pitch `λf/(N·dx)` |
-| system | `fourier_lens_on(u, f, shape, dx)` | the same, sampled on any grid (a camera) |
-| system | `four_f(u, f1, f2, pupil=H)` | 4f imaging: inverted, magnified by `f2/f1`, filtered by `H` |
-| view | `show(u, …)`, `show_H(H, g)` | \|A\|, φ, I and spectrum [dB] in mm and cycles/mm ([`view.py`](view.py)) |
+| `filter_H(u, H)`, `convolve_h(u, h)` | U·H; u * h | `IdealFilter` |
+| `circ`, `gauss`, `rect`, `iris_at_fourier`, `free_space` | build H(fx, fy) on a field's grid | passed to `IdealFilter` / `Ideal4f` |
+| `propagate(u, z)` | angular-spectrum propagation | `FreeSpace` |
+| `lens(u, f)` | thin-lens phase | `Lens` |
+| `fourier_lens(u, f)`, `fourier_lens_on(u, f, shape, dx, center)` | the 2f focal-plane field | `IdealFourierTransform` |
+| `four_f(u, f1, f2, pupil)` | ideal 4f imaging | `Ideal4f` |
 
-```python
-from onn.processing.field import grid, from_amp_phase, gaussian, tilt
-from onn.sim_table.ops import four_f, iris_at_fourier
-from onn.sim_table.view import show
-
-g = grid((512, 512), dx_mm=0.008)                         # SLM pitch
-u = from_amp_phase(g, gaussian(g, 1.0), tilt(g, fx=10))   # 10 cycles/mm tilt
-out = four_f(u, 200, 200, pupil=iris_at_fourier(u, radius_mm=1.0, f_mm=200))
-show(u, out, titles=["in", "out"], f_max=30)
-```
-
-## Linking cycles/mm to the table
-
-- Tilt angle θ ↔ `fx = sinθ/λ` ([`fourier_spatial`](../processing/fourier_spatial.md)).
-- At the focal plane of a lens f, position x ↔ `fx = x/(λf)`. An iris of radius R passes
-  `|f| ≤ R/(λf)`. The earlier pixel-based tool wrote this as `cycles/pixel ≤ R·dx/(λf)`.
-- With `dx_mm = 1`, everything reads in pixels and cycles/pixel
-  ([`blazed_lowpass.py`](../../notebooks/examples/blazed_lowpass.py) does this).
-
-## The simulated bench
-
-[`bench.py`](bench.py) puts the lab in front of this model. `elements.SLM` takes the same
-`write_pattern` / `set_phase` calls as the real SLM. `bench_scene(slm, f_mm)` images it onto
-the Zelux grid with `fourier_lens_on` (a matrix DFT sampled at the camera pitch), and
-`FakeCamera` adds Bayer, noise and saturation. Hardware scripts run on it unchanged:
-`beam_steer`'s selftest calibrates against it and must recover the gain `λf/(pitch·pitch)`.
-`phase_depth < 1` models a LUT short of 2π, which brings back the 0th and −1 orders.
-[`notebooks/bolduc_on_bench.ipynb`](../../notebooks/bolduc_on_bench.ipynb) walks through it.
-
-## Limits
-
-- **Periodic frame.** FFTs wrap light that leaves one edge back in on the other. Zero-pad with
-  `field.pad(u, shape)` when light spreads, as in long propagation. A grating whose period
-  does not tile the frame leaks a few percent at the edges
-  ([results](../../notebooks/examples/results/metrics.md)).
-- **Sampling.** `lens(u, f)` aliases once `|x| > λf/(2dx)`. Use `fourier_lens` or `four_f`,
-  which never sample the lens phase.
-- **Scalar, monochromatic, thin elements.** There is no polarization, no bandwidth and no
-  thick optics.
-
-`python onn\sim_table\ops.py` runs the checks: low-pass pass/block, Parseval,
-Gaussian-beam w(z), the 2f spot at `f·sinθ` (against `fourier_spatial`), 4f inversion and
-magnification, and Bolduc encoding through an off-axis iris (against `complex_encoding`).
+`python onn\sim_table\ops.py` runs the checks:
+- low-pass pass/block and Parseval;
+- Gaussian-beam w(z);
+- the 2f spot at `f·sinθ`;
+- 4f inversion and magnification;
+- Bolduc encoding through an off-axis iris.

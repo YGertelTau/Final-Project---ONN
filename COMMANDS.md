@@ -97,20 +97,6 @@ python onn\processing\fourier_spatial.py angle    -f 200 --json 1.5             
 python onn\processing\fourier_spatial.py selftest
 ```
 
-## source_placement: which table hole for a beam source at tilt θ
-
-```powershell
-python onn\sim_table\source_placement.py tol  1.4325 --tol 0.1 -p 25          # nearest hole within ±0.1°
-python onn\sim_table\source_placement.py dist 1.4325 -d 1000 --dist-tol 50 -p 25 # best hole ~1 m away
-python onn\sim_table\source_placement.py tol  1.4325 --tol 0.1 -p 25 --off-side 3 --off-back 7
-python onn\sim_table\source_placement.py selftest
-```
-
-`-p` is the hole pitch: 25 (metric table) or 25.4 (imperial). `--off-side/--off-back`:
-where the lens strike point sits relative to its nearest hole, in mm.
-Always read `angle_error_deg`: small angles need long distances on a 25 mm grid. At
-~400 mm no hole gives 1.43°, and `dist` then returns the least-bad hole (here 0°).
-
 ## complex_encoding: complex field on the phase-only SLM
 
 API only (import it from Python). From the shell, just the self-test:
