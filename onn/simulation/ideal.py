@@ -107,6 +107,12 @@ class Fraunhofer(Element):
                       * np.exp(1j * np.pi * (out.X ** 2 + out.Y ** 2) / lam_z))
 
 
+def _label(e):
+    """A one-line plot title: a System lists its parts' class names."""
+    parts = getattr(e, "parts", None)
+    return " → ".join(type(p).__name__ for p in parts) if parts is not None else type(e).__name__
+
+
 def compare(practical, ideal, u, plot=True, **show_kw):
     """
     Run both on u and compare on the practical output's grid (the ideal output is padded,
@@ -130,8 +136,8 @@ def compare(practical, ideal, u, plot=True, **show_kw):
            "power_ratio": b.power / max(a.power, 1e-300)}
     if plot:
         from onn.simulation.view import show
-        show(a, b * c, a.with_u(diff), titles=[f"practical: {type(practical).__name__}",
-             f"ideal: {ideal!r}", f"difference (rel. RMS {out['rel_rms']:.2g})"], **show_kw)
+        show(a, b * c, a.with_u(diff), titles=[f"practical: {_label(practical)}",
+             f"ideal: {_label(ideal)}", f"difference (rel. RMS {out['rel_rms']:.2g})"], **show_kw)
     return out
 
 

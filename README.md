@@ -13,7 +13,7 @@ onn/                  the Python package (pip install -e .[lab]); one module + o
                       propagation, plotting, simulated SLM/camera
   hardware/           drivers and lab scripts; each script's simulated test (_selftest) lives in it
   lab_constants.py    SLM / camera / laser numbers shared by simulation and hardware
-notebooks/            interactive work (JupyterLab): explorer.ipynb (dropdowns), wavefront_lab.ipynb (code)
+notebooks/            interactive work (JupyterLab): system_builder.ipynb (parts → System, practical vs ideal), explorer.ipynb (dropdowns), wavefront_lab.ipynb (functions)
 docs/theory/          cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
 MPLC_design/          planned optical system: drawing, README (light path), PLAN (work plan)
@@ -35,6 +35,7 @@ To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMA
 | Tool | Docs | Purpose |
 |---|---|---|
 | `systems` | [`onn/simulation/systems.md`](onn/simulation/systems.md) | Wavefront simulation in system-theory terms: `Field` (A·e^{jφ} on a mm grid), transfer functions H(fx,fy), propagation, 2f / 4f, plots. Start in `notebooks/wavefront_lab.ipynb`. |
+| `elements` / `ideal` | [`onn/simulation/elements.md`](onn/simulation/elements.md) | Plug-and-play optics: physical parts (`FreeSpace`, `Lens` with aperture, `Aperture`, `SLM`, `Camera`) chained in a `System`, and closed-form ideal models (`IdealFilter`, `Ideal4f`, `IdealFourierTransform`, `Fresnel`, `Fraunhofer`) with `compare`. Start in `notebooks/system_builder.ipynb`. |
 | `bench` | [`onn/simulation/bench.py`](onn/simulation/bench.py) | Simulated SLM → lens → Zelux camera; hardware scripts run against it unchanged (`notebooks/bolduc_on_bench.ipynb`). |
 | `fourier_spatial` | [`onn/processing/fourier_spatial.md`](onn/processing/fourier_spatial.md) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
 | `source_placement` | [`onn/simulation/source_placement.md`](onn/simulation/source_placement.md) | Picks the optical-table hole for a beam source to hit the lens at tilt θ (angle-tolerance or distance mode). |

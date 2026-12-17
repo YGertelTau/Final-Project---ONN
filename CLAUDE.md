@@ -9,6 +9,8 @@ the tools table, and `COMMANDS.md` for how each tool is run on the lab PC.
   encoding, spot finding). Algorithms we transfer to the lab live here.
 - `onn/simulation/`: the physics standing in for the bench (`systems.py` H/h/propagation/
   lenses, `view.py` plots, `bench.py` simulated SLM + camera, `explorer.py` widget UI).
+  Setups are built from parts in `elements.py` (physical) chained in a `System`, and
+  compared with the closed-form models in `ideal.py`; see `onn/simulation/elements.md`.
 - `onn/hardware/`: device drivers and lab scripts. Each script's simulated test
   (`_selftest`) lives in the script and drives it against simulated devices.
 - `onn/lab_constants.py`: SLM, camera and laser numbers. Use it; don't repeat the numbers.
@@ -27,6 +29,11 @@ the tools table, and `COMMANDS.md` for how each tool is run on the lab PC.
   `grating_carrier` in `complex_encoding.py`) instead of writing new FFT code.
 - FFT propagation wraps around the frame: pad (`pad`, or `pad_factor` in the explorer)
   when a finite beam travels.
+- One physical propagator (`FreeSpace`, angular spectrum). Approximations (Fresnel,
+  Fraunhofer) and closed forms (ideal filter / 2f / 4f) go in `ideal.py`, not as alternative
+  propagators; composite optics (2f, 4f) are Systems of parts. New thin part: subclass
+  `Mask` with `transmittance(g)`; other parts: subclass `Element`. Phase masks (data) go in
+  `onn/processing/masks.py`.
 - New explorer options are one entry in `MASKS` / `AMPLITUDES` / `ELEMENTS` in
   `onn/simulation/explorer.py`, plus a check in its `_selftest`.
 - New non-trivial code gets a `_selftest()` in its module that checks against a known

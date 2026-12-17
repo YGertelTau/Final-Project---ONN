@@ -12,6 +12,9 @@ Every system is a function `Field -> Field`, so a setup is a composition of call
 their pitch `dx_mm` and wavelength, and frequencies are in **cycles/mm**, so an iris in the
 simulation is the same size as the iris on the table.
 
+These are the functions. To build a setup part by part (`System(FreeSpace(f), Lens(f, D), ...)`) and compare it with its ideal
+model, use the classes in [`elements.md`](elements.md), which wrap these functions.
+
 ## Building blocks
 
 | Kind | Function | What it is |
