@@ -48,12 +48,12 @@ from onn.processing.fourier_spatial import (angle_to_position_mm, position_to_an
                                             spatial_freq_per_mm, paraxial_error_mm)
 from onn.processing.spots import (blobs, nearest_blob, spot_signal, peak_in_windows, bayer_mask,
                                   red_plane, SaturationError)
-from onn.sim_table.elements import Element, FreeSpace, Lens, Aperture, Slit, Mask, SLM, System, Camera
+from onn.sim_table.elements import Element, FreeSpace, Lens, Aperture, Slit, Mask, SLM, System, Camera, gray_to_phase
 from onn.sim_table.ideal import IdealFilter, IdealFourierTransform, Ideal4f, Fresnel, Fraunhofer, compare
 from onn.sim_table.ops import (filter_H, convolve_h, circ, gauss, rect, iris_at_fourier, free_space,
                                propagate, lens, fourier_lens, fourier_lens_on, four_f)
 from onn.sim_table.view import show, show_H, show_frame
-from onn.sim_table.bench import bench_scene, steering_gain_px
+from onn.sim_table.bench import bench_scene, steering_gain_px, FakeCamera
 from onn.sim_table.explorer import explore, run, edge_fraction, plot_orders, MASKS, AMPLITUDES, ELEMENTS
 
 g = grid((256, 256), dx_mm=0.008)          # a grid: 256×256 samples, 8 µm pitch (2 mm frame)
@@ -569,6 +569,17 @@ A phase-only SLM. It takes the same calls as the real one, and it is a part.
 slm = SLM(shape=(256, 256), phase_depth=0.9)
 slm.set_phase(masks.blazed(g, 16))
 v = slm(u)
+```
+
+### `gray_to_phase(gray, depth=1.0)`
+The phase (radians) that gray levels show: `SLM_GRAY_SIGN·2π·depth·(k+1)/1024`. `SLM.phase` uses
+it, and so does the real SLM (`onn.hardware.meadowlark_slmsuite` re-exports it), so
+`set_phase(gray_to_phase(k))` sends exactly the grays `k`.
+
+**Returns:** `float64` ndarray, the shape of `gray`.
+
+```python
+ph = gray_to_phase(np.array([0, 511, 1023]))      # −2π/1024, −π, −2π
 ```
 
 ### `System(*parts)`
@@ -1121,7 +1132,7 @@ fig = plot_orders([stages[0], stages[3]], ["SLM", "sensor"], f_max=40)
 ## 9. Bench: `onn.sim_table.bench`
 
 ### `bench_scene(slm, f_mm=230.0, beam_w_mm=1.0, axis_px=None, flux=12.0, window_px=384, cam_pitch_um=3.45)`
-The camera scene for `onn.hardware.zelux.FakeCamera`: a Gaussian beam on the SLM, then an
+The camera scene for `FakeCamera` (below): a Gaussian beam on the SLM, then an
 ideal lens f, then the camera in its focal plane. Hardware scripts run against it
 unchanged.
 
@@ -1154,6 +1165,26 @@ img_b = scene((120, 160))
 simulated steering matrix of `beam_steer` is ≈ −this·I.
 ```python
 steering_gain_px(230)
+```
+
+### `FakeCamera(scene_fn, shape=(1080, 1440), exposure_us=1000, dark=5.0, read_noise=1.5, rgb_response=(1.0, 0.08, 0.02), seed=0)`
+The simulated Zelux, with the real camera's interface (`snap`, `exposure_us`, `roi`, `shape`,
+`max_count`, `bayer_phase`, `info`), so lab scripts run on it unchanged.
+`onn.hardware.zelux` re-exports it.
+
+**Parameters**
+- `scene_fn` : function `scene(shape)` → counts/µs per pixel, e.g. `bench_scene(...)`.
+- `rgb_response` : the red / green / blue sites' response (a Bayer RGGB mosaic).
+- `dark`, `read_noise` : counts. `seed` : the noise generator's seed.
+
+**Methods**
+- `.snap(n_avg=1)` : a `uint16` frame of `shape`, clipped at `max_count − 1` (1022, like the
+  real camera); the float mean of `n_avg` frames when `n_avg > 1`.
+- `.roi` : `(x0, y0, x1, y1)` inclusive, even origin, or None for the full sensor.
+
+```python
+fcam = FakeCamera(scene, shape=(120, 160), exposure_us=40)
+frame = fcam.snap()
 ```
 
 ---

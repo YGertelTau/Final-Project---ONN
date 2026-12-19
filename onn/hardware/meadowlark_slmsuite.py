@@ -17,12 +17,12 @@ from slmsuite.hardware.slms.simulated import SimulatedSLM
 from slmsuite.hardware.slms.slm import SLM
 
 from onn.hardware.meadowlark import MeadowlarkSLM
-from onn.lab_constants import SLM_GRAY_SIGN
+from onn.lab_constants import SLM_BITS as BITS, SLM_GRAY_SIGN, SLM_PITCH_UM, SLM_SHAPE, WAVELENGTH_NM
+from onn.sim_table.elements import gray_to_phase  # noqa: F401  (one gray -> phase rule for sim and lab)
 
-RESOLUTION = (1920, 1200)   # slmsuite (width, height)
-PITCH_UM = (8, 8)
-WAV_UM = 0.633
-BITS = 10
+RESOLUTION = SLM_SHAPE[::-1]   # slmsuite (width, height)
+PITCH_UM = (SLM_PITCH_UM, SLM_PITCH_UM)
+WAV_UM = WAVELENGTH_NM * 1e-3
 
 
 class MeadowlarkHDMI(SLM):
@@ -61,11 +61,6 @@ class MeadowlarkHDMI(SLM):
     def __exit__(self, *exc):
         self.close()
         return False
-
-
-def gray_to_phase(gray):
-    """Phase (radians, slmsuite convention) that set_phase shows as exactly these gray levels."""
-    return MeadowlarkHDMI._gamma_sign * 2 * np.pi * (np.asarray(gray, dtype=float) + 1) / 2**BITS
 
 
 def mask_grid(center_px=None, wav_um=WAV_UM):

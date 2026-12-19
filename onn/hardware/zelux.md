@@ -6,7 +6,8 @@ Camera tooling for the lab's **Thorlabs Zelux CS165CU1** (serial 35287):
 
 - `zelux.py`: `ZeluxCamera`, a thin adapter around the Thorlabs Scientific Camera SDK
   (software-triggered single frames, exposure/gain/ROI, metadata, safe close), plus
-  `FakeCamera` with the same interface for testing without hardware, and Bayer helpers.
+  `FakeCamera` (re-exported from `onn/sim_table/bench.py`) with the same interface for
+  testing without hardware.
 - `spots.py`: the background-subtracted signal of one spot (`spot_signal`, with a
   saturation guard) and the peak pixel in spot windows (`peak_in_windows`). The LUT
   measurement ([`slm_lut/slm_lut_measure.py`](slm_lut_measure.py)) uses both. Spot finding

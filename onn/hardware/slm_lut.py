@@ -36,6 +36,8 @@ import warnings
 import numpy as np
 from scipy.signal import find_peaks, savgol_filter
 
+from onn.lab_constants import SLM_SHAPE
+
 TWO_PI = 2 * np.pi
 
 
@@ -43,7 +45,7 @@ TWO_PI = 2 * np.pi
 # Pattern generation
 # ---------------------------------------------------------------------------
 
-def calibration_pattern(gray_var, gray_ref=1023, shape=(1200, 1920), stripe_px=4,
+def calibration_pattern(gray_var, gray_ref=1023, shape=SLM_SHAPE, stripe_px=4,
                         vertical=True):
     """
     One frame of the calibration grating: stripes alternating between gray_ref and
@@ -73,7 +75,7 @@ def calibration_pattern(gray_var, gray_ref=1023, shape=(1200, 1920), stripe_px=4
 # Measurement loop
 # ---------------------------------------------------------------------------
 
-def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=(1200, 1920),
+def run_calibration(slm, measure_fn, gray_ref=1023, gray_step=1, shape=SLM_SHAPE,
                     stripe_px=4, vertical=True, settle_ms=40, n_avg=1,
                     out_csv=None, meta=None, require_linear_lut=True, verbose=False):
     """
@@ -191,6 +193,17 @@ def _smooth(I, window):
     return I
 
 
+def _half_phase(seg, order):
+    """ΔΨ ∈ [0, π] over one half-cycle, the segment rescaled between its own min and max.
+    Fit and validation share it, so both read intensity as phase the same way."""
+    lo, hi = seg.min(), seg.max()
+    if hi <= lo:
+        raise ValueError("flat half-cycle between landmarks")
+    x = np.clip((seg - lo) / (hi - lo), 0.0, 1.0)
+    # 1st order: x = sin²(ΔΨ/2) → cos ΔΨ = 1 − 2x;  0th: x = cos²(ΔΨ/2)
+    return np.arccos(1.0 - 2.0 * x if order == "1st" else 2.0 * x - 1.0)
+
+
 def find_landmarks(intensities, order="1st", prominence=0.2):
     """
     Indices of the π and 2π landmarks in an intensity curve.
@@ -263,17 +276,8 @@ def phase_from_intensity(delta_gray, intensities, order="1st", smooth=9,
                 f"the noise ({sigma:.3g}); the data may not span a full 2π cycle"
             )
 
-    def wrapped(seg):
-        lo, hi = seg.min(), seg.max()
-        if hi <= lo:
-            raise ValueError("flat half-cycle between landmarks")
-        x = np.clip((seg - lo) / (hi - lo), 0.0, 1.0)
-        # 1st order: x = sin²(ΔΨ/2) → cos ΔΨ = 1 − 2x;  0th: x = cos²(ΔΨ/2)
-        c = 1.0 - 2.0 * x if order == "1st" else 2.0 * x - 1.0
-        return np.arccos(c)  # ∈ [0, π]
-
-    rising = wrapped(S[: i_pi + 1])                          # 0 → π
-    falling = TWO_PI - wrapped(S[i_pi: i_2pi + 1])[1:]       # π → 2π
+    rising = _half_phase(S[: i_pi + 1], order)                        # 0 → π
+    falling = TWO_PI - _half_phase(S[i_pi: i_2pi + 1], order)[1:]     # π → 2π
     phase = np.concatenate([rising, falling])
     phase = np.clip(np.maximum.accumulate(phase), 0.0, TWO_PI)
     phase[i_pi] = max(phase[i_pi], np.pi)  # landmark is π by definition
@@ -387,13 +391,8 @@ def validate_linearity(delta_gray, intensities, order="1st", smooth=9, max_rms_r
     if i_pi in (0, len(S) - 1):
         raise ValueError("no interior π landmark: the sweep is not one wave")
 
-    def half(seg):
-        lo, hi = seg.min(), seg.max()
-        x = np.clip((seg - lo) / max(hi - lo, 1e-12), 0.0, 1.0)
-        c = 1.0 - 2.0 * x if order == "1st" else 2.0 * x - 1.0
-        return np.arccos(c)
-
-    phase = np.concatenate([half(S[: i_pi + 1]), TWO_PI - half(S[i_pi:])[1:]])
+    phase = np.concatenate([_half_phase(S[: i_pi + 1], order),
+                            TWO_PI - _half_phase(S[i_pi:], order)[1:]])
     expected = TWO_PI * dg / 1023.0
     err = phase - expected
     rms, mx = float(np.sqrt(np.mean(err ** 2))), float(np.abs(err).max())

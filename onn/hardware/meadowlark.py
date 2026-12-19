@@ -22,6 +22,7 @@ excluding the primary monitor; the SLM's display name is just 'Display 1'.
             dg, I = run_calibration(slm, measure_fn, out_csv="Raw0.csv")
 """
 
+import contextlib
 import ctypes
 import os
 import time
@@ -88,10 +89,6 @@ class MeadowlarkSLM:
         fn(*args, buf)
         return buf.value.decode("ascii", errors="replace")
 
-    def list_displays(self):
-        n = self._lib.GetNumDisplaysFound()
-        return [self._string(self._lib.GetDisplayName, i) for i in range(n)]
-
     def lut_name(self):
         return self._string(self._lib.GetLUTFileName, self.board)
 
@@ -110,24 +107,18 @@ class MeadowlarkSLM:
             raise RuntimeError(f"Load_lut({path!r}) returned {rc}; controller reports {loaded!r}")
         print(f"  LUT loaded ({time.time() - t0:.0f} s)", flush=True)
 
+    @contextlib.contextmanager
     def using_lut(self, path, restore=None):
         """
         Context manager: `path` loaded inside the block; afterwards (even after an error)
         `restore`, by default the LUT that was loaded before.  Each switch takes ~30 s.
         """
-        slm = self
-
-        class _Ctx:
-            def __enter__(self):
-                self.prev = restore or slm.lut_name()
-                slm.load_lut(path)
-                return slm
-
-            def __exit__(self, *exc):
-                slm.load_lut(self.prev)
-                return False
-
-        return _Ctx()
+        prev = restore or self.lut_name()
+        self.load_lut(path)
+        try:
+            yield self
+        finally:
+            self.load_lut(prev)
 
     def linear_lut(self, linear=LINEAR_LUT, restore=None):
         """Context manager: linear LUT inside the block, the previous LUT afterwards."""

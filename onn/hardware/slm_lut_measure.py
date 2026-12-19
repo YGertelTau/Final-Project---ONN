@@ -27,7 +27,8 @@ import time
 
 import numpy as np
 
-from onn.hardware.beam_steer import SteeringCalibration, STEERING_CAL
+from onn.hardware.beam_steer import SteeringCalibration, STEERING_CAL, _frame as _show
+from onn.hardware.meadowlark import MeadowlarkSLM
 from onn.hardware.slm_lut import calibration_pattern, run_calibration, write_raw_csv
 from onn.paths import SCRATCH
 from onn.processing.spots import blobs, spot_signal, peak_in_windows, SaturationError
@@ -51,12 +52,6 @@ def _slm_shape(slm):
 def _pattern(slm, gray_var, cfg):
     return calibration_pattern(int(gray_var), cfg["gray_ref"], _slm_shape(slm),
                                cfg["stripe_px"], cfg["vertical"])
-
-
-def _show(slm, cam, pattern, settle_s):
-    slm.write_pattern(pattern)
-    time.sleep(settle_s)
-    return cam.snap()
 
 
 def _set_exposure(cam, us, cfg):
@@ -303,7 +298,11 @@ def measure_sweep(slm, cam, cfg=None, out_dir=None, require_linear_lut=True, ver
             raise RuntimeError(f"{e} during the sweep: the coarse search missed the "
                                "brightest pattern; rerun with a lower --target") from e
         sweep_s = time.time() - t0
-        ref_after = reference()
+        try:
+            ref_after = reference()
+        except (SaturationError, TimeoutError) as e:   # the sweep itself is good: keep it
+            print(f"  warning: drift check failed ({e}); saving the sweep without it", flush=True)
+            ref_after = (float("nan"), float("nan"))
         drift = [100 * (a / b - 1) if b else float("nan") for a, b in zip(ref_after, ref_before)]
         I0 = np.array(meter.zeroth)
     finally:
@@ -437,19 +436,7 @@ class _FakeLutSLM:
             self.volts = read_lut(path)[1]
         self._name = path
 
-    def using_lut(self, path, restore=None):
-        slm = self
-
-        class _Ctx:
-            def __enter__(self):
-                self.prev = restore or slm.lut_name()
-                slm.load_lut(path)
-                return slm
-
-            def __exit__(self, *exc):
-                slm.load_lut(self.prev)
-                return False
-        return _Ctx()
+    using_lut = MeadowlarkSLM.using_lut      # the real context manager, on the fake's load_lut
 
     def linear_lut(self):
         return self.using_lut(self.LINEAR)
@@ -484,7 +471,7 @@ def _fake_optics(slm, stripe_px=4, p0=(90.0, 120.0), d=(150.0, 4.0), sigma=3.0,
 
 def _selftest():
     import tempfile
-    from onn.hardware.zelux import FakeCamera
+    from onn.sim_table.bench import FakeCamera
     from onn.hardware.slm_lut import (fit_lut, read_raw_csv, write_lut, validate_linearity,
                          _lut_phase_error)
 
@@ -504,6 +491,24 @@ def _selftest():
         assert res["header"]["lut"] == _FakeLutSLM.LINEAR
         assert 1 <= res["header"]["exposure_us"] < 1000
         assert abs(res["header"]["drift_pct_1st"]) < 2
+
+        # a camera that drops out in the final drift check: the sweep is still saved
+        class _DropoutCam(FakeCamera):
+            n, fail_after = 0, None
+            def snap(self, n_avg=1):
+                self.n += 1
+                if self.fail_after is not None and self.n > self.fail_after:
+                    raise TimeoutError("frame timed out")
+                return super().snap(n_avg)
+        count = _DropoutCam(_fake_optics(slm), shape=(240, 320), exposure_us=1000)
+        with slm.linear_lut():
+            measure_sweep(slm, count, cfg, out_dir=os.path.join(td, "count"), verbose=False)
+        drop = _DropoutCam(_fake_optics(slm), shape=(240, 320), exposure_us=1000)
+        drop.fail_after = count.n - 2                   # the last reference takes 2 frames
+        with slm.linear_lut():
+            kept = measure_sweep(slm, drop, cfg, out_dir=os.path.join(td, "drop"), verbose=False)
+        assert np.array_equal(read_raw_csv(kept["paths"]["csv_1st"])[1], kept["I1"])
+        assert np.isnan(kept["header"]["drift_pct_1st"])
 
         # both orders give the same LUT; it linearises the LC
         fits = {}

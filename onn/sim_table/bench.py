@@ -4,7 +4,7 @@ The lab bench in simulation: an SLM followed by a lens and the Zelux camera in i
 Hardware scripts run unchanged against it, so a lab algorithm can be tested on the physics
 before the optical table:
 
-    from onn.hardware.zelux import FakeCamera
+    from onn.sim_table.bench import FakeCamera
     from onn.sim_table.elements import SLM
     from onn.sim_table.bench import bench_scene
     slm = SLM(phase_depth=0.9)                      # a 10 % LUT error leaves 0th / −1 orders
@@ -24,8 +24,9 @@ camera px per cycle/SLM px).
 
 import numpy as np
 
-from onn.lab_constants import CAMERA_PITCH_UM
+from onn.lab_constants import CAMERA_MAX_COUNT, CAMERA_PITCH_UM, CAMERA_SHAPE
 from onn.processing.field import from_amp_phase, gaussian, grid
+from onn.processing.spots import bayer_mask
 from onn.sim_table.elements import SLM
 from onn.sim_table.ideal import IdealFourierTransform
 
@@ -61,6 +62,69 @@ def steering_gain_px(f_mm=230.0, cam_pitch_um=CAMERA_PITCH_UM, slm_pitch_um=None
     slm_pitch_um = slm_pitch_um or SLM_PITCH_UM
     wavelength_nm = wavelength_nm or WAVELENGTH_NM
     return wavelength_nm * 1e-6 * f_mm / (slm_pitch_um * 1e-3 * cam_pitch_um * 1e-3)
+
+
+class FakeCamera:
+    """
+    Simulated camera with the same interface as ZeluxCamera (snap, exposure_us,
+    max_count, bayer_phase, shape, info).  scene_fn(shape) -> photon flux per µs at each
+    pixel (float); the red/green/blue response is applied with a Bayer mosaic.
+    """
+
+    def __init__(self, scene_fn, shape=CAMERA_SHAPE, exposure_us=1000, dark=5.0,
+                 read_noise=1.5, rgb_response=(1.0, 0.08, 0.02), seed=0):
+        self.scene_fn, self._shape = scene_fn, shape
+        self.exposure_us, self.dark, self.read_noise = exposure_us, dark, read_noise
+        self.max_count, self.bit_depth, self.bayer_phase = CAMERA_MAX_COUNT, 10, 0
+        self.gain = 0
+        self.roi = None
+        r, g, b = rgb_response
+        self._resp = (r * bayer_mask(shape, "R") + g * bayer_mask(shape, "G")
+                      + b * bayer_mask(shape, "B"))
+        self._rng = np.random.default_rng(seed)
+
+    @property
+    def roi(self):
+        return self._roi
+
+    @roi.setter
+    def roi(self, roi):
+        """Like ZeluxCamera.roi: (x0, y0, x1, y1) inclusive, even origin; None = full."""
+        if roi is None:
+            roi = (0, 0, self._shape[1] - 1, self._shape[0] - 1)
+        x0, y0, x1, y1 = (int(v) for v in roi)
+        if x0 % 2 or y0 % 2:
+            raise ValueError("ROI origin (x0, y0) must be even to keep the Bayer phase")
+        self._roi = (max(0, x0), max(0, y0), min(self._shape[1] - 1, x1),
+                     min(self._shape[0] - 1, y1))
+
+    @property
+    def shape(self):
+        x0, y0, x1, y1 = self._roi
+        return y1 - y0 + 1, x1 - x0 + 1
+
+    def snap(self, n_avg=1):
+        x0, y0, x1, y1 = self._roi
+        crop = (slice(y0, y1 + 1), slice(x0, x1 + 1))
+        frames = []
+        for _ in range(n_avg):
+            sig = (self.scene_fn(self._shape) * self._resp)[crop] * self.exposure_us
+            img = self.dark + sig + self.read_noise * self._rng.standard_normal(sig.shape)
+            # the real Zelux tops out at max_count − 1 (1022 for 10 bit)
+            frames.append(np.clip(np.round(img), 0, self.max_count - 1).astype(np.uint16))
+        return frames[0] if n_avg == 1 else np.mean(frames, axis=0)
+
+    def info(self):
+        return {"camera": "FakeCamera", "exposure_us": self.exposure_us}
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
 
 
 def _selftest():

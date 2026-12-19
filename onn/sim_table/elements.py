@@ -26,7 +26,9 @@ from onn.sim_table.ops import propagate
 _LEVELS = 2 ** SLM_BITS
 
 
-def _gray_to_phase(gray, depth=1.0):
+def gray_to_phase(gray, depth=1.0):
+    """Phase (radians, slmsuite convention) the SLM shows for these gray levels; the real
+    SLM's set_phase maps it back to exactly these grays. depth < 1: a LUT short of 2π."""
     return SLM_GRAY_SIGN * (2 * np.pi * depth / _LEVELS) * (np.asarray(gray, float) + 1)
 
 
@@ -58,7 +60,7 @@ class FreeSpace(Element):
         if not self.z_mm:
             return u
         # light at frequency f moves λ·z·f sideways: past half the frame it wraps
-        f_lim = u.shape[1] * u.dx_mm / (2 * u.wavelength_mm * abs(self.z_mm))
+        f_lim = min(u.shape) * u.dx_mm / (2 * u.wavelength_mm * abs(self.z_mm))
         P = np.abs(u.spectrum()) ** 2
         outside = P[u.FX ** 2 + u.FY ** 2 > f_lim ** 2].sum() / max(P.sum(), 1e-300)
         if outside > 0.01:
@@ -161,7 +163,7 @@ class SLM(Mask):
     @property
     def phase(self):
         """Gray k shows SLM_GRAY_SIGN·2π·phase_depth·(k+1)/1024: the hardware convention."""
-        return _gray_to_phase(self.pattern, self.phase_depth)
+        return gray_to_phase(self.pattern, self.phase_depth)
 
     def transmittance(self, g):
         if not np.isclose(g.dx_mm, self.pitch_um * 1e-3):
@@ -169,7 +171,7 @@ class SLM(Mask):
         # crop to the part the field covers before exp (a frame-sized window, not 1200×1920)
         win = tuple(slice(n // 2 - min(n, m) // 2, n // 2 - min(n, m) // 2 + min(n, m))
                     for n, m in zip(self.shape, g.shape))
-        phase = _gray_to_phase(self.pattern[win], self.phase_depth)
+        phase = gray_to_phase(self.pattern[win], self.phase_depth)
         return pad(Field(np.exp(1j * phase), g.dx_mm, g.wavelength_nm), g.shape).u
 
     def __repr__(self):
@@ -213,7 +215,7 @@ class Camera:
     while nothing saturates. center_mm is the field point the sensor centre sees.
     Not an element: it ends the light path.
     shortcut: point-samples I (bilinear), no pixel integration, Bayer filter or noise;
-    hardware/zelux.FakeCamera + bench.bench_scene model those for the lab scripts.
+    bench.FakeCamera + bench.bench_scene model those for the lab scripts.
     """
 
     def __init__(self, shape=CAMERA_SHAPE, pitch_um=CAMERA_PITCH_UM, gain=1.0,
@@ -252,6 +254,12 @@ def _selftest():
     # FreeSpace z = 0 is the identity; z then −z returns the field
     assert FreeSpace(0)(beam) is beam
     assert np.allclose(FreeSpace(-20)(FreeSpace(20)(beam)).u, beam.u, atol=1e-9)
+    # a wide, short frame: a beam tilted in y wraps through the short side, and is warned
+    wide_g = grid((64, 1024), 0.008)
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        FreeSpace(30)(from_amp_phase(wide_g, gaussian(wide_g, 0.05), tilt(wide_g, 0, 20.0)))
+        assert any("wraps around" in str(x.message) for x in w)
 
     # a lens focuses a Gaussian beam to its waist at f/(1 + (f/zR)²) (= f only when the
     # Rayleigh range zR = πw²/λ ≫ f; here zR ≈ 790 mm so the focus sits ~38 mm short of f)

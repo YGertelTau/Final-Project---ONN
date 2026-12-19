@@ -88,12 +88,12 @@ def _loop(slm, names):
             return
         if line == "q":
             return
-        if line and line != "r":
-            names = line.split()
         if not line:
             continue
+        new = names if line == "r" else line.split()
         try:
-            show(slm, names)
+            show(slm, new)
+            names = new                     # only a set that loaded becomes the one r re-reads
         except (OSError, ValueError) as e:  # keep the session (and the last pattern) alive
             print(f"error: {e}  (previous pattern still shown)", flush=True)
 
@@ -171,6 +171,22 @@ def _selftest():
     # |a| = 1 exactly survives the complex64 round trip (float32 rounds it to 1 + 6e-8)
     save_mask("data_one", np.exp(1j * rng.uniform(0, 2 * np.pi, SLM_SHAPE)), d)
     compose([steer, load_mask("data_one", d)])
+
+    # prompt: a mistyped name keeps the shown set, so r re-reads that set, not the typo
+    import builtins
+    class PromptSLM:
+        shown = 0
+        def set_phase(self, phase, settle=False):
+            self.shown += 1
+        lut_name = lambda self: "x.lut"  # noqa: E731
+        temperature = lambda self: 25.0  # noqa: E731
+    ps, lines, real_input = PromptSLM(), iter(["no_such_mask", "r", "q"]), builtins.input
+    builtins.input = lambda _: next(lines)
+    try:
+        _loop(ps, [os.path.join(d, "steer_t.npy")])
+    finally:
+        builtins.input = real_input
+    assert ps.shown == 1, "r must re-show the last good set"
     print(f"selftest passed (complex overlap {ov:.4f})")
 
 

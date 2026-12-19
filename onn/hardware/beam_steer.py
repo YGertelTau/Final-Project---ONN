@@ -336,7 +336,7 @@ def _fake_optics(slm, A, c, sigma=6.0, flux=12.0, stray=(1300.0, 900.0), w_minus
 
 def _selftest():
     import tempfile
-    from onn.hardware.zelux import FakeCamera
+    from onn.sim_table.bench import FakeCamera
 
     # pattern round trip
     for f in [(0.1, -0.05), (-1 / 512, 0.0), (0.0, 1 / 6), (-0.10075, 0.0633)]:

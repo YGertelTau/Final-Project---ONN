@@ -5,7 +5,7 @@ Spot analysis on camera frames, the same code for real and simulated frames:
   - spot_signal / peak_in_windows: background-subtracted signal in a window around a spot
     (what slm_lut_measure records during a LUT sweep), with a saturation guard
 
-Work on raw Bayer frames from onn.hardware.zelux.ZeluxCamera (or FakeCamera).  By default only
+Work on raw Bayer frames from onn.hardware.zelux.ZeluxCamera (or sim_table.bench.FakeCamera).  By default only
 the red sites are used (color='R'), which is right for a red laser.
 """
 
@@ -169,7 +169,7 @@ def _gauss_scene(spots, sigma=4.0):
 
 
 def _selftest():
-    from onn.hardware.zelux import FakeCamera
+    from onn.sim_table.bench import FakeCamera
 
     # bayer masks partition the sensor, red plane picks (0,0) for BAYER_RED
     for ph in range(4):
