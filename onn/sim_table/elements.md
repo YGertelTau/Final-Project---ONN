@@ -1,6 +1,6 @@
 # elements and ideal: parts and ideal models of sim-table
 
-Reference. New to sim-table? Read the [guide](../../docs/simulation_guide.md) first; it has
+Arguments and examples for every part: [reference](../../docs/sim_table_reference.md). New to sim-table? Read the [guide](../../docs/simulation_guide.md) first; it has
 the concepts, conventions and recipes. The worked example is
 [`notebooks/system_builder.ipynb`](../../notebooks/system_builder.ipynb).
 
@@ -14,7 +14,7 @@ Field, mask, part, system and ideal model are defined in [guide §3](../../docs/
 | `Lens(f, aperture_mm=None)` | a thin lens, clipped to its clear aperture. Warns when its phase aliases on the grid |
 | `Aperture(radius_mm, x0, y0)`, `Slit(half_width_mm)` | an iris, a slit |
 | `Mask(fn, **p)` | any thin element with transmittance `t = fn(grid, **p)` |
-| `SLM(shape, pitch_um, phase_depth)` | `write_pattern` / `set_phase` like the hardware; applies e^{jφ}; `phase_depth < 1` is a short LUT |
+| `SLM(shape, pitch_um, phase_depth)` | `write_pattern` / `set_phase` like the hardware, with the same gray ↔ phase, so lab masks plug in ([reference §4](../../docs/sim_table_reference.md#4-lab-masks-and-gray-bitmaps-on-the-simulated-slm)); applies e^{jφ}; `phase_depth < 1` is a short LUT |
 | `System(*parts)` | the parts in the order light meets them. It is itself an element, so systems nest. `.trace(u)` gives every plane, `.show(u)` plots them, and `.parts` is a list you can edit |
 | `Camera(shape, pitch_um, gain)` | `.capture(u)` gives counts on the Zelux grid, clipped at 10 bits. It ends the path, so it is not an element |
 

@@ -19,11 +19,15 @@ import warnings
 import numpy as np
 
 from onn.lab_constants import (CAMERA_MAX_COUNT, CAMERA_PITCH_UM, CAMERA_SHAPE, SLM_BITS,
-                               SLM_PITCH_UM, SLM_SHAPE)
+                               SLM_PITCH_UM, SLM_SHAPE, SLM_GRAY_SIGN)
 from onn.processing.field import Field, disk, pad, quadratic, resample
 from onn.sim_table.ops import propagate
 
 _LEVELS = 2 ** SLM_BITS
+
+
+def _gray_to_phase(gray, depth=1.0):
+    return SLM_GRAY_SIGN * (2 * np.pi * depth / _LEVELS) * (np.asarray(gray, float) + 1)
 
 
 class Element:
@@ -127,7 +131,9 @@ class Lens(Mask):
 class SLM(Mask):
     """
     A phase-only SLM with the hardware's surface: write_pattern(gray) like MeadowlarkSLM,
-    set_phase(radians) like MeadowlarkHDMI, and the phase it shows. phase_depth < 1 models a
+    set_phase(radians) like MeadowlarkHDMI, and the phase it shows. Gray ↔ phase follows the
+    hardware (lab_constants.SLM_GRAY_SIGN), so a gray bitmap made for the real SLM shows the
+    same phase here. phase_depth < 1 models a
     LUT that only reaches phase_depth·2π. As an element it applies e^{jφ}, centred on the
     field; light outside the SLM area is lost. The field's pitch must be the SLM's.
     """
@@ -142,16 +148,20 @@ class SLM(Mask):
         gray = np.asarray(gray)
         if gray.shape != self.shape:
             raise ValueError(f"pattern shape {gray.shape} != SLM shape {self.shape}")
-        self.pattern = gray
+        if gray.min() < 0 or gray.max() >= _LEVELS:           # as MeadowlarkSLM.write_pattern
+            raise ValueError(f"gray levels must be in 0..{_LEVELS - 1}")
+        self.pattern = gray.astype(np.uint16)
 
     def set_phase(self, phase, settle=False):
-        """Radians → gray, wrapped (sign convention: gray increases with phase)."""
-        frac = np.mod(np.asarray(phase, float), 2 * np.pi) / (2 * np.pi)
-        self.write_pattern(np.round(frac * _LEVELS).astype(np.uint16) % _LEVELS)
+        """Radians → gray, wrapped, with the real SLM's gray ↔ phase convention (see phase)."""
+        # slmsuite's exact steps (float32 phase, round, −1, wrap), so gray matches the real SLM
+        k = np.rint(np.asarray(phase, np.float32) * (SLM_GRAY_SIGN * _LEVELS / (2 * np.pi))) - 1
+        self.write_pattern(np.mod(k, _LEVELS).astype(np.uint16))
 
     @property
     def phase(self):
-        return self.pattern * (2 * np.pi * self.phase_depth / _LEVELS)
+        """Gray k shows SLM_GRAY_SIGN·2π·phase_depth·(k+1)/1024: the hardware convention."""
+        return _gray_to_phase(self.pattern, self.phase_depth)
 
     def transmittance(self, g):
         if not np.isclose(g.dx_mm, self.pitch_um * 1e-3):
@@ -159,7 +169,7 @@ class SLM(Mask):
         # crop to the part the field covers before exp (a frame-sized window, not 1200×1920)
         win = tuple(slice(n // 2 - min(n, m) // 2, n // 2 - min(n, m) // 2 + min(n, m))
                     for n, m in zip(self.shape, g.shape))
-        phase = self.pattern[win] * (2 * np.pi * self.phase_depth / _LEVELS)
+        phase = _gray_to_phase(self.pattern[win], self.phase_depth)
         return pad(Field(np.exp(1j * phase), g.dx_mm, g.wavelength_nm), g.shape).u
 
     def __repr__(self):

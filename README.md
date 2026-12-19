@@ -17,6 +17,7 @@ onn/                  the Python package (pip install -e .[lab]); one module + o
   lab_constants.py    SLM / camera / laser numbers shared by simulation and hardware
 notebooks/            simulations built and run in JupyterLab (no library code): system_builder, explorer, bolduc_on_bench
 docs/simulation_guide.md  start here for simulation
+docs/sim_table_reference.md  every sim function/class: arguments + example
 docs/theory/          cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
 MPLC_design/          planned optical system: drawing, README (light path), PLAN (work plan)
@@ -37,7 +38,7 @@ To run them from PowerShell on the lab PC, see the **[command cheat sheet](COMMA
 
 | Tool | Docs | Purpose |
 |---|---|---|
-| sim-table | [guide](docs/simulation_guide.md) | The virtual optical table. Parts (`FreeSpace`, `Lens` with aperture, `Aperture`, `SLM`, `Camera`) chained in a `System`, ideal models (`IdealFilter`, `Ideal4f`, `Fresnel`, `Fraunhofer`, ...) with `compare`. Reference: [`elements.md`](onn/sim_table/elements.md). Start in `notebooks/system_builder.ipynb`. |
+| sim-table | [guide](docs/simulation_guide.md) | The virtual optical table. Parts (`FreeSpace`, `Lens` with aperture, `Aperture`, `SLM`, `Camera`) chained in a `System`, ideal models (`IdealFilter`, `Ideal4f`, `Fresnel`, `Fraunhofer`, ...) with `compare`. Reference: [every function and class](docs/sim_table_reference.md). Start in `notebooks/system_builder.ipynb`. |
 | `bench` | [`onn/sim_table/bench.py`](onn/sim_table/bench.py) | Simulated SLM → lens → Zelux camera; hardware scripts run against it unchanged (`notebooks/bolduc_on_bench.ipynb`). |
 | `fourier_spatial` | [`onn/processing/fourier_spatial.md`](onn/processing/fourier_spatial.md) | Tilt angle ↔ Fourier-plane spot position (`x = f·sinθ`, paraxial Fourier optics). Reusable primitive. |
 | `complex_encoding` | [`onn/processing/complex_encoding.md`](onn/processing/complex_encoding.md) | Bolduc encoding: complex field (amplitude + phase) on a phase-only SLM via the +1 grating order. Output feeds `slm.set_phase`. |

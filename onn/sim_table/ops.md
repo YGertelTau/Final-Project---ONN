@@ -2,7 +2,8 @@
 
 **Use the parts, not these.** `FreeSpace`, `Lens`, `Aperture`, `IdealFilter`, `Ideal4f`
 and the rest ([`elements.md`](elements.md)) wrap these functions and are the documented way
-to build a setup. The [guide](../../docs/simulation_guide.md) covers conventions and
+to build a setup. Arguments and examples: [reference §6](../../docs/sim_table_reference.md#6-transfer-functions-and-operations-onnsim_tableops).
+The [guide](../../docs/simulation_guide.md) covers conventions and
 pitfalls.
 
 The functions are here for code inside `onn` and for one-off operations on a field. Their

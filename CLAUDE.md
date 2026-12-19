@@ -56,7 +56,8 @@ jupyter nbconvert --to notebook --execute notebooks\explorer.ipynb --output-dir 
 New setup: `uv venv .venv`, `uv pip install -e ".[lab]"`, `python -m ipykernel install --sys-prefix`.
 
 Run `pytest` after changing anything under `onn/` (it also runs every code block of
-`docs/simulation_guide.md`: keep them working), and execute the affected notebooks after an
+`docs/simulation_guide.md` and `docs/sim_table_reference.md`: keep them working; a new
+public function or class gets an entry in the reference), and execute the affected notebooks after an
 API change (pytest doesn't run notebooks).
 
 ## Working with the user on notebooks

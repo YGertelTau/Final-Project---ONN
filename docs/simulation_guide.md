@@ -5,7 +5,8 @@ what the light does at every plane, before or alongside building it on the real 
 lives in `onn/sim_table/` and uses the field and mask code in `onn/processing/`, which the
 lab code shares.
 
-Start here. Everything else is reference.
+Start here. Every function and class, with its arguments and an example, is in the
+[reference](sim_table_reference.md).
 
 **The convention:**
 - **The library is Python files.** Every part, model and helper is in `onn/` as a `.py`
@@ -115,7 +116,9 @@ than parts.
 ```python
 from onn.processing.field import grid, from_amp_phase, gaussian
 from onn.processing import masks
+from onn.processing.spots import blobs
 from onn.sim_table.elements import SLM, FreeSpace, Lens, System, Camera
+from onn.sim_table.view import show_frame
 
 g = grid((1024, 1024), dx_mm=0.008)               # the simulation frame, at the SLM pitch
 slm = SLM(shape=(1024, 1024))                      # the part of the SLM the frame covers
@@ -125,6 +128,7 @@ on_table = System(slm, FreeSpace(200), Lens(200, aperture_mm=3), FreeSpace(200))
 out = on_table(lit)
 gain = 600 / Camera(gain=1, max_count=float("inf")).capture(out).max()   # peak at 600 counts
 frame = Camera(gain=gain).capture(out)
+show_frame(frame, 1023, spots=blobs(frame, rel_threshold=0.01))  # as the lab sees it; orders circled
 ```
 
 **Real vs textbook: how far is my 4f from the ideal one?**

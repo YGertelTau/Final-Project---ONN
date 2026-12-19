@@ -124,6 +124,16 @@ def _selftest():
     got = grating_frequency(shown(toolbox.phase.blaze(mask_grid(), vec)))
     assert np.allclose(got, f, atol=1e-4), got
 
+    # the simulated SLM (sim-table) shows the same gray as the real one for any phase, and
+    # reads a real gray bitmap back as the same phase: lab masks plug into the sim unchanged
+    from onn.sim_table.elements import SLM as SimSLM
+    sim = SimSLM()
+    phase = np.random.default_rng(1).uniform(-9, 9, SLM_SHAPE)
+    sim.set_phase(phase)
+    assert np.array_equal(sim.pattern, shown(phase))
+    sim.write_pattern(blazed(1 / 8, 0))
+    assert np.allclose(sim.phase, gray_to_phase(blazed(1 / 8, 0)))
+
     # real masks add mod 2π
     rng = np.random.default_rng(0)
     data = rng.uniform(0, 2 * np.pi, SLM_SHAPE)

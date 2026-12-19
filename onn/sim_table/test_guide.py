@@ -1,6 +1,7 @@
 """
-The sim-table guide (docs/simulation_guide.md) is where newcomers start, so its code must
-keep working: run every ```python block in order, as one script, with warnings as errors.
+The sim-table guide (docs/simulation_guide.md) and reference (docs/sim_table_reference.md)
+are where newcomers start, so their code must keep working: run every ```python block of each
+doc in order, as one script, with warnings as errors.
 """
 
 import re
@@ -8,10 +9,10 @@ import warnings
 
 from onn.paths import REPO
 
-GUIDE = REPO / "docs" / "simulation_guide.md"
+DOCS = [REPO / "docs" / "simulation_guide.md", REPO / "docs" / "sim_table_reference.md"]
 
 
-def test_guide_code_runs():
+def _run_doc(GUIDE):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -27,6 +28,11 @@ def test_guide_code_runs():
             except Exception as e:
                 raise AssertionError(f"guide code block {i} fails:\n{block}") from e
     plt.close("all")
+
+
+def test_guide_code_runs():
+    for doc in DOCS:
+        _run_doc(doc)
 
 
 if __name__ == "__main__":

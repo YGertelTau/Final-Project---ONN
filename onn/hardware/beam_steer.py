@@ -382,7 +382,8 @@ def _selftest():
     sim = SLM(phase_depth=0.85)
     sim_cam = FakeCamera(bench_scene(sim, f_mm=230.0, axis_px=(500, 400)), exposure_us=40)
     sim_cal, _ = scan(sim, sim_cam, settle_s=0, verbose=False)
-    assert np.allclose(sim_cal.A, steering_gain_px(230.0) * np.eye(2), rtol=0.01, atol=10), sim_cal.A
+    # gray up = less phase (lab_constants.SLM_GRAY_SIGN = −1), so +f steers to −x, −y
+    assert np.allclose(sim_cal.A, -steering_gain_px(230.0) * np.eye(2), rtol=0.01, atol=10), sim_cal.A
     assert np.hypot(*(sim_cal.c - (500, 400))) < 1, sim_cal.c
     _, p, _ = centre(sim, sim_cam, sim_cal, target=(900, 300), settle_s=0, verbose=False)
     assert np.hypot(*(p - (900, 300))) <= 1.0, p

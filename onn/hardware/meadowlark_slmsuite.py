@@ -17,6 +17,7 @@ from slmsuite.hardware.slms.simulated import SimulatedSLM
 from slmsuite.hardware.slms.slm import SLM
 
 from onn.hardware.meadowlark import MeadowlarkSLM
+from onn.lab_constants import SLM_GRAY_SIGN
 
 RESOLUTION = (1920, 1200)   # slmsuite (width, height)
 PITCH_UM = (8, 8)
@@ -28,7 +29,8 @@ class MeadowlarkHDMI(SLM):
     # Increasing gray decreases phase delay (slmsuite default).  Provisional: the factory LUT
     # raises the drive voltage with gray and a nematic LC delays less at higher voltage, but
     # it is not yet confirmed optically (see onn/hardware/slm_masks.md, "Sign of the phase").
-    _gamma_sign = -1
+    # Shared with the simulated SLM through lab_constants: flip it there.
+    _gamma_sign = SLM_GRAY_SIGN
 
     def __init__(self, lut="default", wav_um=WAV_UM, hw=None, **kwargs):
         """hw: an object with write_pattern(gray) (e.g. a fake for tests); default opens the SLM."""

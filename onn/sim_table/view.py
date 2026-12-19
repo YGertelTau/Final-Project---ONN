@@ -4,10 +4,12 @@ Plots for Fields and transfer functions, in physical units (mm, cycles/mm).
     show(u)                                   # |A|, φ, I and the spectrum of one field
     show(u_in, u_out, titles=["in", "out"])   # one row per field: before / after
     show_H(H, u)                              # |H| and arg H of a transfer function
+    show_frame(cam.capture(u), cam.max_count) # a camera frame (simulated or from the Zelux)
 
 Axes are math-style (y up, origin at the centre pixel). The phase is blanked where the
 amplitude is below 1e-3 of its peak, where it is noise. The spectrum is log |U|²
-normalized to its peak; f_max / x_max_mm zoom in.
+normalized to its peak; f_max / x_max_mm zoom in. Camera frames are shown as the lab sees
+them: pixel axes, row 0 at the top (so y points down, unlike the field plots).
 """
 
 import matplotlib.pyplot as plt
@@ -73,6 +75,33 @@ def show_H(H, g, f_max=None, title="H", panel_in=3.0):
     return fig
 
 
+def show_frame(img, max_count=None, spots=None, title="", panel_in=4.0):
+    """
+    A camera frame in counts: Camera.capture, FakeCamera.snap or a real Zelux frame.
+    max_count marks saturated pixels (≥ max_count − 1, what the Zelux reads at full scale) in
+    cyan and fixes the colour scale to 0..max_count. spots: blobs(...) output, circled and
+    numbered in their order. Returns the figure.
+    """
+    img = np.asarray(img)
+    rows, cols = img.shape
+    fig, ax = plt.subplots(figsize=(panel_in * cols / rows + 1.2, panel_in), constrained_layout=True)
+    im = ax.imshow(img, cmap="inferno", vmin=0, vmax=max_count, interpolation="nearest")
+    fig.colorbar(im, ax=ax, shrink=0.8, label="counts")
+    info = f"max {img.max():.4g}"
+    if max_count is not None:
+        ys, xs = np.nonzero(img >= max_count - 1)
+        ax.plot(xs, ys, "s", color="cyan", ms=1, ls="none")
+        info += f", saturated {len(xs)} px"
+    for i, b in enumerate(spots or []):
+        r = max(3.0, np.sqrt(4 * b["area"] / np.pi))          # area counts red sites (2×2 px each)
+        ax.add_patch(plt.Circle((b["x"], b["y"]), r, fill=False, color="cyan"))
+        ax.annotate(str(i), (b["x"] + r, b["y"] - r), color="cyan")
+    ax.set_title(f"{title}  ({info})".strip())
+    ax.set_xlabel("x = column [px]")
+    ax.set_ylabel("y = row [px]")
+    return fig
+
+
 def _selftest():
     import matplotlib
     matplotlib.use("Agg")
@@ -84,6 +113,13 @@ def _selftest():
     fig = show(u, u * 0.0, titles=["vortex", "dark"], x_max_mm=0.2, f_max=20)
     assert len(fig.axes) == 16                       # 2 rows × 4 panels, + 8 colorbars
     assert len(show_H(circ(g, 10), g).axes) == 4
+    # a frame: saturated pixels counted, each spot circled
+    img = np.zeros((40, 60))
+    img[10, 20] = img[10, 21] = 1023
+    fig = show_frame(img, 1023, spots=[dict(x=20.5, y=10, area=1), dict(x=40, y=30, area=4)])
+    ax = fig.axes[0]
+    assert "saturated 2 px" in ax.get_title() and len(ax.patches) == 2
+    assert ax.get_ylim()[0] > ax.get_ylim()[1]          # row 0 at the top, as the lab sees it
     plt.close("all")
     print("selftest OK")
 
