@@ -34,7 +34,7 @@ from onn.processing.field import grid, from_amp_phase, gaussian, tilt
 from onn.sim_table.elements import FreeSpace, Lens, Aperture, System, Camera
 
 g    = grid((1024, 1024), dx_mm=0.008)                         # the canvas: 8 mm, 8 µm pixels, λ = 633 nm
-beam = from_amp_phase(g, gaussian(g, w_mm=0.5), tilt(g, fx=3.0))   # A·e^{jφ}: a beam tilted by 3 cycles/mm
+beam = from_amp_phase(g, gaussian(g, w_mm=0.5), tilt(g, angle_x_deg=0.1))   # A·e^{jφ}: a beam 0.1° off axis (2.8 cycles/mm)
 setup = System(FreeSpace(100), Lens(200, aperture_mm=3), FreeSpace(200))
 setup.show(beam, x_max_mm=2)                                   # every plane: |A|, φ, I, spectrum
 img = Camera(gain=1e6).capture(setup(beam))                    # counts on the Zelux grid (peak ~450)
@@ -94,7 +94,7 @@ than parts.
 | Wavelength | nm, default 633 (`onn/lab_constants.py`, with the SLM and camera numbers) |
 | Arrays | (rows, cols) = (y, x) |
 | Origin | pixel (rows//2, cols//2) is x = y = 0; plots have y up |
-| Phase | radians. `tilt(g, fx)` = 2π·fx·x sends light to +fx; `Lens(f > 0)` converges |
+| Phase | radians. `tilt(g, fx)` = 2π·fx·x sends light to +fx (`tilt(g, angle_x_deg=θ)`: fx = sinθ/λ); `Lens(f > 0)` converges |
 | Periods of masks | in grid pixels (`period_px`); on the SLM grid that means SLM pixels |
 | Spectrum | `u.spectrum()` is the continuous Fourier transform, centred, in cycles/mm |
 | Power | `u.power` = ∫\|u\|² dx dy; lossless parts conserve it |

@@ -17,6 +17,8 @@ onn/                  the Python package (pip install -e .[lab]); one module + o
   lab_constants.py    SLM / camera / laser numbers shared by simulation and hardware
 notebooks/            simulations built and run in JupyterLab (no library code): system_builder, explorer, bolduc_on_bench,
                       sim_vs_lab_grating (2f grating sim next to a Zelux capture)
+                      imaging_slm_lens (object imaged by a lens on the SLM onto the camera)
+                      slm_control (lab: hold the SLM open, switch masks from cells)
 docs/simulation_guide.md  start here for simulation
 docs/sim_table_reference.md  every sim function/class: arguments + example
 docs/theory/          cross-tool write-ups (Fourier optics primer, etc.)

@@ -199,13 +199,14 @@ A hard-edged circle.
 A = disk(g, 0.5)
 ```
 
-### `tilt(g, fx=0.0, fy=0.0)`
+### `tilt(g, fx=0.0, fy=0.0, *, angle_x_deg=0.0, angle_y_deg=0.0)`
 A linear phase: a plane wave travelling at an angle.
 
 **Parameters**
 - `g` : Field (grid).
-- `fx`, `fy` : float, cycles/mm. Where the spectrum moves to. For an angle θ, fx = sinθ/λ
-  (`spatial_freq_per_mm`).
+- `fx`, `fy` : float, cycles/mm. Where the spectrum moves to.
+- `angle_x_deg`, `angle_y_deg` : float, degrees from the z axis, towards +x / +y. The lab way
+  to say the same thing: adds sinθ/λ to `fx` / `fy` (0.5° at 633 nm is 13.8 cycles/mm).
 
 **Returns**
 - Phase array: `float64`, shape `g.shape`, radians, 2π(fx·x + fy·y). It is not wrapped and
@@ -213,6 +214,7 @@ A linear phase: a plane wave travelling at an angle.
 
 ```python
 phi = tilt(g, fx=5, fy=-2)
+phi = tilt(g, angle_x_deg=0.2)      # beam 0.2° off axis towards +x
 ```
 
 ### `quadratic(g, f_mm)`
@@ -355,6 +357,28 @@ phi = masks.sinusoidal(g, 16, depth=0.5)
 The same functions as `vortex` and `quadratic` in §1, listed here with the masks.
 ```python
 phi = masks.vortex(g, 1) + masks.lens_phase(g, 500)
+```
+
+### `masks.from_image(g, path, width_mm)`
+The amplitude transmittance of a physical mask (an object: pinhole, slit, target) from a
+picture of it. Not a phase mask; it is here because it is data you design.
+
+**Parameters**
+- `g` : Field (grid). Any pitch, also finer than the SLM's.
+- `path` : str or Path. A png/jpg/bmp (read as grayscale) or a 2-D `.npy` array in 0..1.
+- `width_mm` : float, mm. The physical width of the whole picture.
+
+**Returns**
+- Amplitude array: `float64`, shape `g.shape`, in [0, 1]. White = 1 (open), black = 0. The
+  picture is centred on g, upright (its top row at +y) and linearly interpolated; outside it
+  the value is 0 (opaque). For a picture with dark holes on white, use `1 - from_image(...)`.
+
+```python
+import tempfile, os
+path = os.path.join(tempfile.mkdtemp(), "pinhole.npy")
+np.save(path, (np.hypot(*np.mgrid[-50:50, -50:50]) < 20).astype(float))   # stands in for a picture
+obj = Mask(masks.from_image, path=path, width_mm=1.0)    # a part: u · t(x, y)
+u_after = obj(from_amp_phase(g, 1.0))
 ```
 
 ### `bolduc_phase(field=None, *, amp=None, phase=None, period_px=None, angle_rad=0.0, carrier=None, normalize=True)`
@@ -563,12 +587,14 @@ A phase-only SLM. It takes the same calls as the real one, and it is a part.
   - **Raises** `ValueError`: wrong shape, or a level outside 0..1023 (as the real SLM).
 - `.transmittance(g)`: complex ndarray, shape `g.shape`, `exp(j·phase)`. The SLM is centred
   on g and cropped or zero-padded to g's shape; outside the SLM it is 0 (that light is
-  lost). With `incidence_deg`, each field pixel shows the nearest SLM pixel along x/cos θ.
-  - **Raises** `ValueError`: g's pitch ≠ the SLM pitch.
+  lost). Each field pixel shows the SLM pixel it lies on, so g may be finer than the SLM
+  (e.g. 4 µm, for an object with features below 8 µm). With `incidence_deg`, x is read along
+  x/cos θ.
+  - **Raises** `ValueError`: g's pitch is coarser than the SLM pitch.
 
 **Call** `slm(u)`
 - **Returns:** Field `u · transmittance(u)`.
-- **Raises:** `ValueError` if `u.dx_mm` ≠ `pitch_um/1000`.
+- **Raises:** `ValueError` if `u.dx_mm` > `pitch_um/1000`.
 
 ```python
 slm = SLM(shape=(256, 256), phase_depth=0.9)
@@ -674,7 +700,7 @@ against the real driver's code.
 
 **Things to know:**
 - **Size.** Full-frame lab masks need `SLM()` at its default `shape`, (1200, 1920). The field
-  must be on the SLM pitch (8 µm). It can be smaller than the SLM: the SLM is centred on the
+  must be on the SLM pitch (8 µm) or finer. It can be smaller than the SLM: the SLM is centred on the
   field, and only the central window the field covers is simulated. That keeps it fast.
 - **The gray sign.** `lab_constants.SLM_GRAY_SIGN = −1`: more gray means less phase delay
   (slmsuite's convention). This is **provisional**: it is not yet confirmed on the bench

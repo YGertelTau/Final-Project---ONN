@@ -10,6 +10,7 @@ Periods are in grid pixels, so on the SLM grid they are SLM pixels:
 Gratings run along x; depth is the fraction of the full modulation (2π for blazed, π for
 binary and sinusoidal), so depth < 1 models an SLM that doesn't reach it.
 More masks: complex_encoding.bolduc_phase (amplitude + phase), complex_encoding.grating_carrier.
+from_image(g, path, width_mm): the amplitude transmittance of a physical mask (an object).
 """
 
 import numpy as np
@@ -42,6 +43,28 @@ def sinusoidal(g, period_px, depth=1.0):
     return depth * np.pi * np.sin(2 * np.pi * _saw(g, period_px))
 
 
+def from_image(g, path, width_mm):
+    """
+    Amplitude transmittance of a physical mask from a picture of it: white = 1 (open),
+    black = 0, gray between. The picture (png/jpg/bmp, or a 2-D .npy array in 0..1) is
+    scaled so it is width_mm wide, centred on g, upright (its top row at +y), and opaque
+    around it. Pixels are interpolated linearly, so g may be finer or coarser than the
+    picture. As a part: Mask(from_image, path=..., width_mm=...). Dark-holes-on-white picture: use 1 - from_image(...) inside the picture's area.
+    """
+    from scipy.ndimage import map_coordinates
+    if str(path).endswith(".npy"):
+        img = np.load(path).astype(float)
+    else:
+        from PIL import Image
+        img = np.asarray(Image.open(path).convert("L"), float) / 255
+    rows, cols = img.shape
+    px = width_mm / cols
+    c = g.X / px + cols / 2 - 0.5
+    r = rows / 2 - 0.5 - g.Y / px
+    inside = (r >= -0.5) & (r <= rows - 0.5) & (c >= -0.5) & (c <= cols - 0.5)
+    return map_coordinates(img, [r, c], order=1, mode="nearest") * inside
+
+
 def _selftest():
     from onn.processing.field import from_amp_phase, grid
     g = grid((64, 128), 0.008)
@@ -57,6 +80,20 @@ def _selftest():
     from scipy.special import j0
     assert np.isclose(orders(sinusoidal(g, 16))[64], j0(np.pi) ** 2, atol=1e-3)
     assert np.allclose(flat(g), 0)
+
+    # from_image: a 20×40 picture, open in its top-left quarter, 0.64 mm wide → that quarter
+    # is at x < 0, y > 0 and covers 0.32 × 0.16 mm
+    import tempfile, os
+    from PIL import Image
+    pic = np.zeros((20, 40), np.uint8)
+    pic[:10, :20] = 255
+    with tempfile.TemporaryDirectory() as d:
+        Image.fromarray(pic).save(os.path.join(d, "m.png"))
+        g_obj = grid((256, 256), 0.004)
+        t = from_image(g_obj, os.path.join(d, "m.png"), 0.64)
+    assert np.isclose(t.sum() * 0.004 ** 2, 0.32 * 0.16, rtol=0.05)
+    assert t[(g_obj.X < -0.01) & (g_obj.X > -0.31) & (g_obj.Y > 0.01) & (g_obj.Y < 0.15)].min() > 0.99
+    assert t[(g_obj.X > 0.01) | (g_obj.Y < -0.01)].max() < 1e-12
     print("selftest OK")
 
 

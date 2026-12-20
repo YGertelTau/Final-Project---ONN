@@ -11,5 +11,6 @@ Project skills for Claude Code agents working in this repo (auto-discovered from
 | `ponytail-task-to-pr` | User-invoked only: task -> branch -> PR -> review/fix rounds on GitHub (needs `gh`) | same repo, `skills/ponytail-task-to-pr` |
 | `grill-me` | User-invoked only (`/grill-me`): relentless interview to sharpen a plan; delegates to `grilling` | [mattpocock/skills](https://github.com/mattpocock/skills) @ 7dd7987, `skills/productivity/grill-me` |
 | `grilling` | The interview itself; also triggers on "grill" phrases | same repo, `skills/productivity/grilling` |
+| `lab-notebook` | User-invoked only (`/lab-notebook <what you want>`): rules for building a sim / bench / sim-vs-lab notebook from existing `onn` calls only | written for this repo |
 
-Copied verbatim. Skipped from ponytail: `ponytail-help` and `ponytail-gain` (describe the plugin install/benchmarks, not useful here). To update, re-copy the `SKILL.md` from the source repo.
+Copied verbatim (except `lab-notebook`). Skipped from ponytail: `ponytail-help` and `ponytail-gain` (describe the plugin install/benchmarks, not useful here). To update, re-copy the `SKILL.md` from the source repo.

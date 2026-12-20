@@ -137,7 +137,9 @@ class SLM(Mask):
     hardware (lab_constants.SLM_GRAY_SIGN), so a gray bitmap made for the real SLM shows the
     same phase here. phase_depth < 1 models a
     LUT that only reaches phase_depth·2π. As an element it applies e^{jφ}, centred on the
-    field; light outside the SLM area is lost. The field's pitch must be the SLM's.
+    field; light outside the SLM area is lost. The field's pitch must be the SLM's or finer
+    (e.g. 4 µm for an object with features below the SLM pixel): each field pixel then shows
+    the phase of the SLM pixel it lies on.
 
     incidence_deg: the beam meets the SLM at this angle, tilted about the y axis (in the x–z
     plane), and leaves along the specular reflection, which is the axis of what follows.
@@ -175,11 +177,12 @@ class SLM(Mask):
         return gray_to_phase(self.pattern, self.phase_depth)
 
     def transmittance(self, g):
-        if not np.isclose(g.dx_mm, self.pitch_um * 1e-3):
-            raise ValueError(f"field pitch {g.dx_mm * 1e3:g} µm != SLM pitch {self.pitch_um:g} µm")
-        # the SLM pixel each field pixel sees (centres aligned); x shortened by cos θ
-        stretch = (1.0, 1.0 / np.cos(np.radians(self.incidence_deg)))
-        idx = [m // 2 + np.rint((np.arange(n) - n // 2) * s).astype(int)
+        r = g.dx_mm / (self.pitch_um * 1e-3)
+        if r > 1 + 1e-9:
+            raise ValueError(f"field pitch {g.dx_mm * 1e3:g} µm > SLM pitch {self.pitch_um:g} µm")
+        # the SLM pixel each field pixel lies on (centres aligned); x shortened by cos θ
+        stretch = (r, r / np.cos(np.radians(self.incidence_deg)))
+        idx = [m // 2 + np.floor((np.arange(n) - n // 2) * s + 0.5).astype(int)
                for n, m, s in zip(g.shape, self.shape, stretch)]
         ok = [(i >= 0) & (i < m) for i, m in zip(idx, self.shape)]
         t = np.zeros(g.shape, complex)       # outside the SLM: no light
@@ -312,9 +315,17 @@ def _selftest():
     assert P[64, 64] / P.sum() > 0.03
     try:
         slm(from_amp_phase(grid((128, 128), 0.01), 1.0))
-        assert False, "pitch mismatch must raise"
+        assert False, "a field coarser than the SLM must raise"
     except ValueError:
         pass
+    # a field at half the SLM pitch: SLM pixels cover 2×2 field pixels, the grating keeps
+    # its frequency 1/(16·p)
+    slm.phase_depth = 1.0
+    g_fine = grid((256, 256), g.dx_mm / 2)
+    t = slm.transmittance(g_fine)
+    assert np.allclose(t[1:-1:2], t[2::2]) and np.allclose(t[:, 1:-1:2], t[:, 2::2])
+    P = (np.abs(slm(from_amp_phase(g_fine, 1.0)).spectrum()) ** 2).sum(axis=0)
+    assert np.isclose(g_fine.fx[np.argmax(P)], 1 / (16 * g.dx_mm))
     wide = slm(from_amp_phase(grid((256, 256), g.dx_mm), 1.0))
     assert np.isclose(wide.power, flat_u.power)
     # incidence θ: across the reflected axis the 16 px grating has frequency 1/(16·p·cos θ)

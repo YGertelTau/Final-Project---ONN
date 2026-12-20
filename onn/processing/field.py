@@ -178,9 +178,12 @@ def disk(g, radius_mm, x0_mm=0.0, y0_mm=0.0):
     return ((g.X - x0_mm) ** 2 + (g.Y - y0_mm) ** 2 <= radius_mm ** 2).astype(float)
 
 
-def tilt(g, fx=0.0, fy=0.0):
+def tilt(g, fx=0.0, fy=0.0, *, angle_x_deg=0.0, angle_y_deg=0.0):
     """Linear phase 2π(fx·x + fy·y): moves the spectrum to (fx, fy) cycles/mm.
-    For a tilt angle θ use fx = sinθ/λ (fourier_spatial.spatial_freq_per_mm)."""
+    angle_x_deg / angle_y_deg: the same as a propagation angle from the z axis, towards +x / +y
+    (fx = sinθ/λ); they add to fx / fy."""
+    fx = fx + np.sin(np.radians(angle_x_deg)) / g.wavelength_mm
+    fy = fy + np.sin(np.radians(angle_y_deg)) / g.wavelength_mm
     return 2 * np.pi * (fx * g.X + fy * g.Y)
 
 
@@ -235,6 +238,8 @@ def _selftest():
     # a tilt puts the spectrum peak at (fx, fy)
     fx0, fy0 = 5 / (96 * 0.01), -3 / (64 * 0.01)       # on FFT bins
     u = from_amp_phase(g, 1.0, tilt(g, fx0, fy0))
+    # the angle form is fx = sinθ/λ
+    assert np.allclose(tilt(g, angle_x_deg=0.5), tilt(g, np.sin(np.radians(0.5)) / g.wavelength_mm))
     iy, ix = np.unravel_index(np.argmax(np.abs(u.spectrum())), u.shape)
     assert np.isclose(u.fx[ix], fx0) and np.isclose(u.fy[iy], fy0)
 
