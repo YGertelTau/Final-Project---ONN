@@ -9,7 +9,7 @@ Tools, analyses, and notes supporting the optical neural network final project
 tools/            one folder per tool: code + README + results/
 docs/theory/      cross-tool write-ups (Fourier optics primer, etc.)
 docs/references.md    papers, course material, links
-MPLC_design/      planned optical system: drawing, README (light path), PLAN (work plan)
+MPLC_design/      planned optical system: drawing, README (light path)
 equipment_setup/  lab hardware reference: lab_pc/ (PC setup, constraints), slm/ (manuals, LUTs, SDK notes), laser/ (HRS015B specs, manuals)
 scratch/          freeform experiments and setup-specific data, e.g. calibrations (gitignored)
 COMMANDS.md       command cheat sheet for running the tools from PowerShell

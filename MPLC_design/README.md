@@ -158,8 +158,6 @@ between beams for those edges.
 
 ## Open points
 
-How to resolve them, step by step: see the **[work plan](PLAN.md)**.
-
 - **Laser delivery.** How the beam is brought from the shared laser to our table (beam splitter
   or flip mirror), and how much power reaches us.
 
