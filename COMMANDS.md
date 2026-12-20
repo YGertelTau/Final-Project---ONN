@@ -52,6 +52,10 @@ Only needed for `zelux`, `slm_lut` (measurement) and `beam_steer`.
   the SLM then can't be opened.
 - **Laser on, beam on the camera**, and an ND filter in front of the camera if you need
   intensities (without one, the spots saturate even at 40 µs).
+- **Only one "MEADOWLARK" display may exist.** On 2026-12-20 a ghost copy (on the Microsoft
+  Basic Display Driver) took SDK display 0, so the SLM showed the desktop and gratings moved no
+  light. Remove it in Settings → Display → (the ghost) → Disconnect this display, or point the
+  tools past it for the window: `$env:ONN_SLM_DISPLAY = "1"`. They print `opening the SLM (display N)`.
 - **Opening the SLM takes about 1 minute** (it loads the LUT). That's normal; the tools
   print `opening the SLM ...` / `loading LUT ... (~30 s)` / `LUT loaded` meanwhile.
 - **See what the camera sees:** add `--live-view` to `beam_steer` (scan/centre) or `slm_lut`
@@ -240,6 +244,7 @@ python onn\hardware\slm_masks.py steer_centre_20261213 data_vortex_20261213     
 | `no Thorlabs camera found` | USB cable; ThorCam installed? Device Manager should list "Thorlabs Camera Zelux". |
 | `SLM display not found: the SDK fell back to simulation mode` | You're on Remote Desktop, or the SLM's HDMI display is off. Work at the PC. |
 | `Load_lut(...) returned …; controller reports …` | The LUT didn't load. Close Blink; check the file exists. |
+| The SLM shows the Windows desktop; a grating moves no light | The tools draw on the other "MEADOWLARK" display: `$env:ONN_SLM_DISPLAY = "0"` or `"1"` (see Hardware checklist). |
 | `need >= 3 detected points to fit … Is the laser on` | No spot on the camera: laser, beam path, or the beam is off the sensor. |
 | `no spot within 150 px of the predicted …` | Laser off, or the setup moved: rerun `scan`. |
 | `not centred after 10 steps …` | Usually a saturated spot (add ND / lower exposure), or the setup moved: rerun `scan`. |

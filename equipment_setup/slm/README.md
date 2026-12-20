@@ -73,6 +73,11 @@ The SLM receives raw pixel values over HDMI, so **any colour processing corrupts
   These are **required but not yet confirmed.** With *Limited* range, the 0–255 values are squeezed to 16–235.
 - NVIDIA App: turn the in-game overlay off.
 - Place the SLM display *directly to the right* of the primary monitor (currently offset diagonally).
+- **Two 'MEADOWLARK' displays (seen 2026-12-20):** Windows lists DISPLAY9 and DISPLAY10, both
+  1920×1200 with the Meadowlark EDID. The extra one hung off the Microsoft Basic Display Driver
+  and took SDK display 0, so the SLM (on the NVIDIA card) showed the desktop. It was disconnected
+  in Settings → Display. The tools use `meadowlark.SLM_DISPLAY` (0), overridden by
+  `$env:ONN_SLM_DISPLAY`. Check with Device Manager (one MEADOWLARK monitor, parent NVIDIA).
 - If the PC ever boots with the SLM as the primary display: shut down, unplug the SLM, boot, then plug it back in.
 
 ## Writing images: 10-bit encoding

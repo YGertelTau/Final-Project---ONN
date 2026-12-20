@@ -20,7 +20,7 @@ import numpy as np
 
 from onn.lab_constants import (CAMERA_MAX_COUNT, CAMERA_PITCH_UM, CAMERA_SHAPE, SLM_BITS,
                                SLM_PITCH_UM, SLM_SHAPE, SLM_GRAY_SIGN)
-from onn.processing.field import Field, disk, pad, quadratic, resample
+from onn.processing.field import disk, quadratic, resample
 from onn.sim_table.ops import propagate
 
 _LEVELS = 2 ** SLM_BITS
@@ -138,12 +138,21 @@ class SLM(Mask):
     same phase here. phase_depth < 1 models a
     LUT that only reaches phase_depth·2π. As an element it applies e^{jφ}, centred on the
     field; light outside the SLM area is lost. The field's pitch must be the SLM's.
+
+    incidence_deg: the beam meets the SLM at this angle, tilted about the y axis (in the x–z
+    plane), and leaves along the specular reflection, which is the axis of what follows.
+    The field is then in the plane across that axis, where the SLM's x is seen shortened by
+    cos θ: the pattern is resampled there (nearest SLM pixel), so a grating's frequency is
+    1/(period·cos θ). A round beam stays round (in and out at the same angle).
+    shortcut: ignores the ±w·sin θ depth across the beam and the LC's angle-dependent
+    retardance (both ≪ 1 % at a few degrees).
     """
 
-    def __init__(self, shape=SLM_SHAPE, pitch_um=SLM_PITCH_UM, phase_depth=1.0):
+    def __init__(self, shape=SLM_SHAPE, pitch_um=SLM_PITCH_UM, phase_depth=1.0, incidence_deg=0.0):
         self.shape = tuple(shape)
         self.pitch_um = pitch_um
         self.phase_depth = phase_depth
+        self.incidence_deg = incidence_deg
         self.pattern = np.zeros(self.shape, np.uint16)
 
     def write_pattern(self, gray):
@@ -168,14 +177,19 @@ class SLM(Mask):
     def transmittance(self, g):
         if not np.isclose(g.dx_mm, self.pitch_um * 1e-3):
             raise ValueError(f"field pitch {g.dx_mm * 1e3:g} µm != SLM pitch {self.pitch_um:g} µm")
-        # crop to the part the field covers before exp (a frame-sized window, not 1200×1920)
-        win = tuple(slice(n // 2 - min(n, m) // 2, n // 2 - min(n, m) // 2 + min(n, m))
-                    for n, m in zip(self.shape, g.shape))
-        phase = gray_to_phase(self.pattern[win], self.phase_depth)
-        return pad(Field(np.exp(1j * phase), g.dx_mm, g.wavelength_nm), g.shape).u
+        # the SLM pixel each field pixel sees (centres aligned); x shortened by cos θ
+        stretch = (1.0, 1.0 / np.cos(np.radians(self.incidence_deg)))
+        idx = [m // 2 + np.rint((np.arange(n) - n // 2) * s).astype(int)
+               for n, m, s in zip(g.shape, self.shape, stretch)]
+        ok = [(i >= 0) & (i < m) for i, m in zip(idx, self.shape)]
+        t = np.zeros(g.shape, complex)       # outside the SLM: no light
+        t[np.ix_(*ok)] = np.exp(1j * gray_to_phase(self.pattern[np.ix_(idx[0][ok[0]], idx[1][ok[1]])],
+                                                   self.phase_depth))
+        return t
 
     def __repr__(self):
-        return f"SLM(shape={self.shape}, pitch_um={self.pitch_um:g}, phase_depth={self.phase_depth:g})"
+        return (f"SLM(shape={self.shape}, pitch_um={self.pitch_um:g}, phase_depth={self.phase_depth:g}"
+                + (f", incidence_deg={self.incidence_deg:g})" if self.incidence_deg else ")"))
 
 
 class System(Element):
@@ -303,6 +317,13 @@ def _selftest():
         pass
     wide = slm(from_amp_phase(grid((256, 256), g.dx_mm), 1.0))
     assert np.isclose(wide.power, flat_u.power)
+    # incidence θ: across the reflected axis the 16 px grating has frequency 1/(16·p·cos θ)
+    tilted = SLM(shape=(16, 4096), incidence_deg=30.0)
+    g2 = grid((16, 2048), g.dx_mm)
+    tilted.set_phase(blazed(grid(tilted.shape, g.dx_mm), 16))
+    P = (np.abs(tilted(from_amp_phase(g2, 1.0)).spectrum()) ** 2).sum(axis=0)
+    fx_want = 1 / (16 * g.dx_mm * np.cos(np.radians(30)))      # 9.02/mm (7.81 at normal incidence)
+    assert abs(g2.fx[np.argmax(P)] - fx_want) <= g2.fx[1] - g2.fx[0], g2.fx[np.argmax(P)]
 
     # Camera: counts sum to the power (gain 1, no saturation); a tilted beam's focus lands on
     # the predicted pixel, x = λ·f·fx

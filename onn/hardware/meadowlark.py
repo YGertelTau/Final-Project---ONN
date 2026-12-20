@@ -14,7 +14,8 @@ Follows the SDK quirks in equipment_setup/slm/README.md:
 Tested on the lab SLM on 2026-12-06: open/close, LUT load and read-back, linear_lut()
 (restores the factory LUT, also after an exception), write_pattern.  Each Load_lut takes
 ~29 s; Write_image blocks ~16.8 ms (one 60 Hz frame).  The display index is counted
-excluding the primary monitor; the SLM's display name is just 'Display 1'.
+excluding the primary monitor; the SLM's display name is just 'Display 1'.  Which index is
+the SLM depends on the PC's monitors: default_display() ($ONN_SLM_DISPLAY overrides it).
 
     from meadowlark import MeadowlarkSLM
     with MeadowlarkSLM() as slm:              # loads default_lut() (factory unless $ONN_SLM_LUT)
@@ -45,9 +46,23 @@ def default_lut():
     return os.environ.get("ONN_SLM_LUT") or FACTORY_LUT
 
 
+# SDK display index of the SLM (counted excluding the primary monitor).  On 2026-12-20 a ghost
+# 'MEADOWLARK' display on the Microsoft Basic Display Driver appeared as index 0 and the SLM
+# (on the NVIDIA card) became index 1; the ghost was disconnected the same day.  If it comes
+# back (the SLM then shows the desktop), set $ONN_SLM_DISPLAY = 1.
+SLM_DISPLAY = 0
+
+
+def default_display():
+    """The SDK display index the tools draw on: $ONN_SLM_DISPLAY if set, else SLM_DISPLAY."""
+    return int(os.environ.get("ONN_SLM_DISPLAY", SLM_DISPLAY))
+
+
 class MeadowlarkSLM:
-    def __init__(self, display=0, board=0, lut="default", sdk_dir=SDK_DIR):
-        """lut: path to load on open; "default" = default_lut(); None = leave as is."""
+    def __init__(self, display=None, board=0, lut="default", sdk_dir=SDK_DIR):
+        """display: SDK display index, None = default_display().
+        lut: path to load on open; "default" = default_lut(); None = leave as is."""
+        display = default_display() if display is None else display
         self.board, self.display = board, display
         os.add_dll_directory(sdk_dir)
         lib = ctypes.CDLL(os.path.join(sdk_dir, "Blink_C_wrapper.dll"))
@@ -59,7 +74,7 @@ class MeadowlarkSLM:
         self._lib = lib
         self._open = False
 
-        print("opening the SLM ...", flush=True)
+        print(f"opening the SLM (display {display}) ...", flush=True)
         lib.Create_SDK()
         self._open = True
         try:

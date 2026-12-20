@@ -15,7 +15,8 @@ onn/                  the Python package (pip install -e .[lab]); one module + o
                       SLM, camera) chained in a System, ideal models to compare, plots, bench
   hardware/           drivers and lab scripts; each script's simulated test (_selftest) lives in it
   lab_constants.py    SLM / camera / laser numbers shared by simulation and hardware
-notebooks/            simulations built and run in JupyterLab (no library code): system_builder, explorer, bolduc_on_bench
+notebooks/            simulations built and run in JupyterLab (no library code): system_builder, explorer, bolduc_on_bench,
+                      sim_vs_lab_grating (2f grating sim next to a Zelux capture)
 docs/simulation_guide.md  start here for simulation
 docs/sim_table_reference.md  every sim function/class: arguments + example
 docs/theory/          cross-tool write-ups (Fourier optics primer, etc.)

@@ -529,20 +529,25 @@ phase_plate = Mask(lambda g, a: np.exp(1j * a * g.X ** 2), a=50.0)
 v = phase_plate(u)
 ```
 
-### `SLM(shape=(1200, 1920), pitch_um=8.0, phase_depth=1.0)`
+### `SLM(shape=(1200, 1920), pitch_um=8.0, phase_depth=1.0, incidence_deg=0.0)`
 A phase-only SLM. It takes the same calls as the real one, and it is a part.
 
 **Parameters**
 - `shape` : tuple (rows, cols). The SLM's pixels.
 - `pitch_um` : float, µm.
 - `phase_depth` : float. The fraction of 2π the LUT really reaches; < 1 models a short LUT.
+- `incidence_deg` : float, degrees. The beam meets the SLM at this angle in the x–z plane and
+  leaves along the specular reflection, the axis of the parts after it. The field is across
+  that axis, where the SLM's x looks shorter by cos θ, so a grating of period p has frequency
+  1/(p·cos θ). In and out at the same angle, a round beam stays round. Not modelled: the
+  ±w·sin θ depth across the beam and the LC's angle-dependent retardance.
 
 **Attributes**
 - `.pattern` : `uint16` ndarray, `shape`. The gray levels shown (0..1023); starts all 0.
 - `.phase` : `float64` ndarray, `shape`, radians. The phase the pattern shows. Gray k gives
   `SLM_GRAY_SIGN·2π·phase_depth·(k+1)/1024`, the real SLM's convention (§4). The values
   are in [−2π, 0) and equal the set phase **mod 2π**, not as numbers.
-- `.shape`, `.pitch_um`, `.phase_depth` : as given (assignable).
+- `.shape`, `.pitch_um`, `.phase_depth`, `.incidence_deg` : as given (assignable).
 
 **Methods**
 - `.set_phase(phase, settle=False)`. Shows a phase array.
@@ -558,7 +563,7 @@ A phase-only SLM. It takes the same calls as the real one, and it is a part.
   - **Raises** `ValueError`: wrong shape, or a level outside 0..1023 (as the real SLM).
 - `.transmittance(g)`: complex ndarray, shape `g.shape`, `exp(j·phase)`. The SLM is centred
   on g and cropped or zero-padded to g's shape; outside the SLM it is 0 (that light is
-  lost).
+  lost). With `incidence_deg`, each field pixel shows the nearest SLM pixel along x/cos θ.
   - **Raises** `ValueError`: g's pitch ≠ the SLM pitch.
 
 **Call** `slm(u)`
