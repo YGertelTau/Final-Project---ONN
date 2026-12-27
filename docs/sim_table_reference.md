@@ -55,6 +55,8 @@ from onn.sim_table.ops import (filter_H, convolve_h, circ, gauss, rect, iris_at_
 from onn.sim_table.view import show, show_H, show_frame
 from onn.sim_table.bench import bench_scene, steering_gain_px, FakeCamera
 from onn.sim_table.explorer import explore, run, edge_fraction, plot_orders, MASKS, AMPLITUDES, ELEMENTS
+from onn.sim_table.explorer import (light_center_w, brightest_spot, view_limits, camera_limits,
+                                    fraction_in, lens_is_sampled)
 
 g = grid((256, 256), dx_mm=0.008)          # a grid: 256×256 samples, 8 µm pitch (2 mm frame)
 u = from_amp_phase(g, gaussian(g, 0.3))     # a Field: Gaussian beam, 1/e² radius 0.3 mm, flat phase
@@ -493,7 +495,8 @@ A thin lens, optionally with a finite clear aperture.
 
 **Parameters**
 - `f_mm` : float, mm. Positive converges.
-- `aperture_mm` : float, mm, or None. The clear **radius**; None = unlimited.
+- `aperture_mm` : float, mm, or None. The clear **radius**, not the catalogue diameter (a Ø1"
+  lens is about 11.4); None = unlimited.
 
 **Call** `Lens(f)(u)`
 - **Returns:** Field `u · exp(−jπr²/(λf)) · disk(aperture)`.
@@ -1023,7 +1026,7 @@ v = four_f(u, 100, 200, pupil=circ(u, 5.0))
 
 ## 7. Plots: `onn.sim_table.view`
 
-### `show(*fields, titles=None, x_max_mm=None, f_max=None, panel_in=3.0)`
+### `show(*fields, titles=None, x_max_mm=None, f_max=None, panel_in=3.0, limits_mm=None)`
 One row per field, four panels: |A|, φ (blank where |A| < 0.1 % of its peak), I, and the
 spectrum |U|² in dB (normalized, floor −60 dB).
 
@@ -1033,6 +1036,11 @@ spectrum |U|² in dB (normalized, floor −60 dB).
 - `x_max_mm` : float, mm, or None. Zooms the space panels to ±x_max on both axes.
 - `f_max` : float, cycles/mm, or None. Zooms the spectrum to ±f_max.
 - `panel_in` : float, inches per panel.
+- `limits_mm` : list with one `(x0, x1, y0, y1)` (mm) or None per field, or None. Zooms each
+  row's space panels by itself, overriding `x_max_mm`.
+
+**Raises**
+- `ValueError`: `limits_mm` doesn't have one entry per field.
 
 **Returns**
 - matplotlib Figure. In a notebook it is displayed when the cell ends.
@@ -1088,11 +1096,18 @@ fig = show_frame(frame, cam.max_count, spots=blobs(frame, min_signal=5), title="
 
 ## 8. Explorer: `onn.sim_table.explorer`
 
-### `explore(shape=(512, 512), dx_mm=0.008)`
+### `explore(shape=(1200, 1920), dx_mm=0.008)`
 The dropdown and slider UI for SLM → z1 → element → z2 → sensor.
 
 **Parameters**
-- `shape`, `dx_mm` : the SLM grid.
+- `shape`, `dx_mm` : the SLM grid. The default is the whole SLM (15.36 × 9.6 mm).
+
+**The view.** The whole SLM is simulated, and the plots follow the light: each row shows
+±`view size` × w around it (default 3, never past the frame), with w the beam's 1/e² radius. The
+sensor row shows the real camera's area (4.97 × 3.73 mm).
+
+**The defaults** are the lab's: the beam at the SLM (`BEAM_W_MM`, an estimate) and stock
+Thorlabs lens diameters. "pad ×" is `run`'s `pad_factor`.
 
 **Returns**
 - An `ipywidgets.VBox`. Put `explore()` last in a cell to display it. Each change reruns
@@ -1125,7 +1140,8 @@ stages = run(g, "blazed", {"period_px": 16, "depth": 1.0}, "gaussian", {"w_mm": 
 ```
 
 ### `MASKS`, `AMPLITUDES`, `ELEMENTS`
-dict: `name → (function, {param: (default, min, max, step)})`.
+dict: `name → (function, {param: (default, min, max, step)})`, or `(default, {label: value})`
+for a parameter picked from a dropdown (the lens sizes).
 - `MASKS` and `AMPLITUDES` functions take `(g, **params)` and return a phase or amplitude
   array.
 - `ELEMENTS` functions take `(**params)` and return a part.
@@ -1140,6 +1156,34 @@ list(ELEMENTS)
 the frame on each side. A large value means light has probably wrapped around.
 ```python
 edge_fraction(stages[3])
+```
+
+### `light_center_w(u)`, `brightest_spot(u)`
+**Return** `((x, y), w)` in mm. `light_center_w`: the centroid of all the light and its size.
+`brightest_spot`: the highest peak and the size of the spot around it. Both give w = the 1/e²
+radius for a Gaussian beam.
+```python
+(x, y), w = brightest_spot(stages[3])
+```
+
+### `view_limits(center, half, extent, min_half=0.0)`, `camera_limits()`
+**Return** `(x0, x1, y0, y1)` in mm, for `show(limits_mm=...)`: ±`half` around `center`, cut at
+`extent`; and the real camera's area.
+```python
+fig = show(stages[3], limits_mm=[view_limits((x, y), 3 * w, stages[3].extent)])
+```
+
+### `fraction_in(u, limits)`
+**Returns** the fraction of the power inside `(x0, x1, y0, y1)`.
+```python
+fraction_in(stages[3], camera_limits())
+```
+
+### `lens_is_sampled(u, f_mm)`
+**Returns** True when < 0.1 % of the light `u` at a lens is where the lens phase aliases on this
+grid or the frame ends. The explorer then hides `Lens`'s warnings.
+```python
+lens_is_sampled(stages[1], 200.0)
 ```
 
 ### `plot_orders(fields, titles, f_max=None)`
@@ -1346,6 +1390,9 @@ A subclass of `RuntimeError`, raised by `spot_signal`.
 | `CAMERA_PITCH_UM` | 3.45 | µm, raw sensor; the red plane is 6.9 |
 | `CAMERA_MAX_COUNT` | 1023 | 10 bit |
 | `WAVELENGTH_NM` | 633.0 | HeNe |
+| `BEAM_W_MM` | 1.5 | mm, 1/e² radius of the beam at the SLM (estimate, not measured) |
+| `LENS_DIAMETERS_MM` | 12.7, 25.4, 50.8 | dict, name → diameter in mm (Thorlabs Ø1/2", Ø1", Ø2") |
+| `LENS_CLEAR_FRACTION` | 0.9 | clear aperture / diameter |
 
 ```python
 g_slm = grid(lab.SLM_SHAPE, lab.SLM_PITCH_UM * 1e-3)

@@ -40,7 +40,7 @@ setup.show(beam, x_max_mm=2)                                   # every plane: |A
 img = Camera(gain=1e6).capture(setup(beam))                    # counts on the Zelux grid (peak ~450)
 ```
 
-The beam lands 200 mm after the lens, at x = λ·f·fx = 0.38 mm. Swap any part and rerun.
+The beam lands 200 mm after the lens, at x = λ·f·fx = 0.35 mm. Swap any part and rerun.
 
 ## 3. The concepts
 

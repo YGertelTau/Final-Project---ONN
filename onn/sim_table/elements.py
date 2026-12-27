@@ -107,8 +107,9 @@ class Slit(Mask):
 
 class Lens(Mask):
     """
-    A thin lens of focal length f (> 0 converging), clipped to a clear aperture of radius
-    aperture_mm (None: unlimited). The quadratic phase must be sampled: its local frequency
+    A thin lens of focal length f (> 0 converging), clipped to a clear aperture.
+    aperture_mm is its RADIUS, not the catalogue diameter: a Ø1" lens is about 11.4
+    (None: unlimited). The quadratic phase must be sampled: its local frequency
     r/(λf) has to stay under 1/(2·dx); it warns when the lens is wider than that.
     """
 

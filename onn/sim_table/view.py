@@ -8,7 +8,7 @@ Plots for Fields and transfer functions, in physical units (mm, cycles/mm).
 
 Axes are math-style (y up, origin at the centre pixel). The phase is blanked where the
 amplitude is below 1e-3 of its peak, where it is noise. The spectrum is log |U|²
-normalized to its peak; f_max / x_max_mm zoom in. Camera frames are shown as the lab sees
+normalized to its peak; f_max / x_max_mm zoom in, and limits_mm zooms each row by itself. Camera frames are shown as the lab sees
 them: pixel axes, row 0 at the top (so y points down, unlike the field plots).
 """
 
@@ -29,12 +29,17 @@ def _log(p):
     return 10 * np.log10(np.maximum(p, 10 ** (_FLOOR_DB / 10)))
 
 
-def show(*fields, titles=None, x_max_mm=None, f_max=None, panel_in=3.0):
-    """One row per field: amplitude, phase, intensity, spectrum (dB). Returns the figure."""
+def show(*fields, titles=None, x_max_mm=None, f_max=None, panel_in=3.0,
+         limits_mm=None):
+    """One row per field: amplitude, phase, intensity, spectrum (dB). Returns the figure.
+    limits_mm: one (x0, x1, y0, y1) or None per field; a row's limits override x_max_mm."""
     titles = titles or [""] * len(fields)
+    limits_mm = limits_mm or [None] * len(fields)
+    if len(limits_mm) != len(fields):
+        raise ValueError(f"{len(limits_mm)} limits for {len(fields)} fields")
     fig, axes = plt.subplots(len(fields), 4, figsize=(4 * panel_in + 2, panel_in * len(fields)),
                              squeeze=False, constrained_layout=True)
-    for row, u, title in zip(axes, fields, titles):
+    for row, u, title, lims in zip(axes, fields, titles, limits_mm):
         A = u.A
         phase = np.where(A > 1e-3 * A.max(), u.phase, np.nan)
         panels = [(A, "viridis", "|A|", None), (phase, "twilight", "φ [rad]", (-np.pi, np.pi)),
@@ -46,6 +51,9 @@ def show(*fields, titles=None, x_max_mm=None, f_max=None, panel_in=3.0):
             ax.set_xlabel("x [mm]")
             ax.set_ylabel("y [mm]")
             _zoom(ax, x_max_mm)
+            if lims is not None:
+                ax.set_xlim(lims[0], lims[1])
+                ax.set_ylim(lims[2], lims[3])
             fig.colorbar(im, ax=ax, shrink=0.8)
         ax = row[3]
         im = ax.imshow(_log(np.abs(u.spectrum()) ** 2), extent=u.f_extent, origin="lower",
@@ -112,6 +120,9 @@ def _selftest():
     u = from_amp_phase(g, gaussian(g, 0.1), vortex(g))
     fig = show(u, u * 0.0, titles=["vortex", "dark"], x_max_mm=0.2, f_max=20)
     assert len(fig.axes) == 16                       # 2 rows × 4 panels, + 8 colorbars
+    # per-row limits: the first row off-centre, the second keeps x_max_mm
+    fig = show(u, u, x_max_mm=0.2, limits_mm=[(0.0, 0.1, -0.05, 0.05), None])
+    assert np.allclose(fig.axes[0].get_xlim(), (0, 0.1)) and np.allclose(fig.axes[4].get_xlim(), (-0.2, 0.2))
     assert len(show_H(circ(g, 10), g).axes) == 4
     # a frame: saturated pixels counted, each spot circled
     img = np.zeros((40, 60))
