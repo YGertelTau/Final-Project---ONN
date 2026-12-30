@@ -361,6 +361,23 @@ The same functions as `vortex` and `quadratic` in §1, listed here with the mask
 phi = masks.vortex(g, 1) + masks.lens_phase(g, 500)
 ```
 
+### `masks.zones(g, radii_mm)`
+Concentric rings of phase 0, π, 0, π, … from the centre out: a binary annular pupil filter,
+such as a super-oscillatory one.
+
+**Parameters**
+- `g` : Field (grid), in the plane where the filter sits.
+- `radii_mm` : sequence of float, mm, increasing. The phase flips at each radius. The last zone
+  has no outer edge: put an `Aperture` before the filter.
+
+**Returns**
+- Phase array: `float64`, shape `g.shape`, radians, 0 or π.
+
+```python
+phi = masks.zones(g, [0.2, 0.4, 0.6])
+rings = Mask(lambda g: np.exp(1j * masks.zones(g, [0.2, 0.4, 0.6])))    # as a part
+```
+
 ### `masks.from_image(g, path, width_mm)`
 The amplitude transmittance of a physical mask (an object: pinhole, slit, target) from a
 picture of it. Not a phase mask; it is here because it is data you design.

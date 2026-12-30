@@ -43,6 +43,14 @@ def sinusoidal(g, period_px, depth=1.0):
     return depth * np.pi * np.sin(2 * np.pi * _saw(g, period_px))
 
 
+def zones(g, radii_mm):
+    """Concentric rings of phase 0, π, 0, π, ... from the centre out, flipping at each radius in
+    radii_mm: a binary annular (e.g. super-oscillatory) pupil filter. It has no outer edge; the
+    aperture stop sets that."""
+    r2 = g.X ** 2 + g.Y ** 2
+    return np.pi * (sum(r2 > r ** 2 for r in radii_mm) % 2)
+
+
 def from_image(g, path, width_mm):
     """
     Amplitude transmittance of a physical mask from a picture of it: white = 1 (open),
@@ -80,6 +88,13 @@ def _selftest():
     from scipy.special import j0
     assert np.isclose(orders(sinusoidal(g, 16))[64], j0(np.pi) ** 2, atol=1e-3)
     assert np.allclose(flat(g), 0)
+
+    # zones on a disk of radius 1: on the axis of the far field the 0 rings add their area and
+    # the π rings subtract it, U(0) = π·(2r1² − 2r2² + 2r3² − 1)
+    from onn.processing.field import disk
+    gz = grid((512, 512), 0.004)
+    U0 = from_amp_phase(gz, disk(gz, 1.0), zones(gz, [0.3, 0.6, 0.85])).spectrum()[256, 256]
+    assert np.isclose(U0, np.pi * (2 * 0.3 ** 2 - 2 * 0.6 ** 2 + 2 * 0.85 ** 2 - 1), atol=0.005)
 
     # from_image: a 20×40 picture, open in its top-left quarter, 0.64 mm wide → that quarter
     # is at x < 0, y > 0 and covers 0.32 × 0.16 mm
