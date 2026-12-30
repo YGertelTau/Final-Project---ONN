@@ -74,6 +74,7 @@ The beam lands 200 mm after the lens, at x = λ·f·fx = 0.35 mm. Swap any part 
 - `IdealFourierTransform(f_mm, shape=None, dx_mm=None)`: the 2f system; give `shape`/`dx_mm`
   to land on a chosen grid.
 - `Ideal4f(f1, f2, pupil)`.
+- `Incoherent(system)`: the same imaging system under a lamp; intensities add, not fields.
 - `Fresnel(z)` and `Fraunhofer(z)`: the two approximations.
 
 `compare(practical, ideal, u)` runs a model next to the parts that build it and reports how
@@ -215,7 +216,7 @@ onn/processing/masks.py      phase masks: blazed, binary, sinusoidal, vortex, le
 onn/processing/complex_encoding.py   Bolduc encoding of amplitude + phase on a phase-only SLM
 onn/sim_table/ops.py         the function layer the parts wrap (internal; ops.md)
 onn/sim_table/elements.py    parts: FreeSpace, Lens, Aperture, Slit, Mask, SLM, System, Camera
-onn/sim_table/ideal.py       ideal models: IdealFilter, IdealFourierTransform, Ideal4f, Fresnel, Fraunhofer; compare
+onn/sim_table/ideal.py       ideal models: IdealFilter, IdealFourierTransform, Ideal4f, Incoherent, Fresnel, Fraunhofer; compare
 onn/sim_table/view.py        show, show_H
 onn/sim_table/explorer.py    the dropdown UI
 onn/sim_table/bench.py       the simulated lab bench for hardware scripts

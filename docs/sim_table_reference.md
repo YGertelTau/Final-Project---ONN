@@ -49,7 +49,7 @@ from onn.processing.fourier_spatial import (angle_to_position_mm, position_to_an
 from onn.processing.spots import (blobs, nearest_blob, spot_signal, peak_in_windows, bayer_mask,
                                   red_plane, SaturationError)
 from onn.sim_table.elements import Element, FreeSpace, Lens, Aperture, Slit, Mask, SLM, System, Camera, gray_to_phase
-from onn.sim_table.ideal import IdealFilter, IdealFourierTransform, Ideal4f, Fresnel, Fraunhofer, compare
+from onn.sim_table.ideal import IdealFilter, IdealFourierTransform, Ideal4f, Incoherent, Fresnel, Fraunhofer, compare
 from onn.sim_table.ops import (filter_H, convolve_h, circ, gauss, rect, iris_at_fourier, free_space,
                                propagate, lens, fourier_lens, fourier_lens_on, four_f)
 from onn.sim_table.view import show, show_H, show_frame
@@ -797,6 +797,35 @@ Lens(f2), FreeSpace(f2).
 
 ```python
 v = Ideal4f(100, pupil=iris_at_fourier, radius_mm=0.3, f_mm=100)(u)
+```
+
+### `Incoherent(system, inverted=True)`
+An imaging system lit by an incoherent source (a lamp): object points don't interfere, so the
+image is the object's intensity convolved with the PSF, I_out = |s|² ∗ I_in.
+
+**Parameters**
+- `system` : a part or System that images, coherent on its own: `Ideal4f`, or two
+  `IdealFourierTransform` with parts between them. It must be shift-invariant, keep the grid's
+  shape, and have output pitch \|M\|·dx.
+- `inverted` : bool. True for a 4f or a single lens (x → −x), False for an upright image.
+
+**Call** `Incoherent(system)(u)`
+- `u` : Field. Only `u.I`, the object's intensity, is used; its phase is ignored.
+- **Returns:** Field on the system's output grid. Its `.I` is the image and its phase is 0.
+  It works in `show` and `Camera.capture`, but it isn't a wave: don't propagate it, and
+  ignore its spectrum panel.
+- The scale: each grid pixel is an independent emitter of amplitude `u.A`. Compare
+  intensities only between runs on the same grid.
+- **Raises** `ValueError`: the system changes the grid's shape.
+
+One wavelength per call (the field's own). For the PSF itself, pass a single lit pixel.
+
+**Practical counterpart:** the average of `system(u · e^{jφ}).I` over random phases φ, one per
+pixel.
+
+```python
+pts = from_amp_phase(g, disk(g, 0.004, x0_mm=-0.06) + disk(g, 0.004, x0_mm=0.06))
+img = Incoherent(Ideal4f(100, pupil=iris_at_fourier, radius_mm=0.3, f_mm=100))(pts)
 ```
 
 ### `Fresnel(z_mm)`

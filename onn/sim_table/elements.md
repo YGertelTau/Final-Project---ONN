@@ -31,6 +31,7 @@ against:
 | `IdealFilter(H_fn, **p)` | a perfect LSI system, `U·H`; with `rect`, h is the sinc low-pass | 4f with a stop in the Fourier plane |
 | `IdealFourierTransform(f, shape=, dx_mm=)` | an infinite thin lens; input in its front focal plane | `System(FreeSpace(f), Lens(f, D), FreeSpace(f))` |
 | `Ideal4f(f1, f2, pupil, **p)` | infinite lenses; the output is inverted and magnified by f2/f1 | `FreeSpace(f1), Lens(f1), FreeSpace(f1), stop, FreeSpace(f2), Lens(f2), FreeSpace(f2)` |
+| `Incoherent(system, inverted=True)` | a lamp instead of a laser: intensities add, `I_out = PSF ∗ I_in`; one wavelength, a shift-invariant system | the average of the coherent images over random object phases |
 | `Fresnel(z)` | paraxial light (λ·f_max ≪ 1) | `FreeSpace(z)` |
 | `Fraunhofer(z, shape=, dx_mm=)` | far field, z ≫ D²/λ | `FreeSpace(z)` |
 
