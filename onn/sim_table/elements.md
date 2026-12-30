@@ -15,7 +15,7 @@ Field, mask, part, system and ideal model are defined in [guide §3](../../docs/
 | `Aperture(radius_mm, x0, y0)`, `Slit(half_width_mm)` | an iris, a slit |
 | `Mask(fn, **p)` | any thin element with transmittance `t = fn(grid, **p)` |
 | `SLM(shape, pitch_um, phase_depth, incidence_deg)` | `write_pattern` / `set_phase` like the hardware, with the same gray ↔ phase, so lab masks plug in ([reference §4](../../docs/sim_table_reference.md#4-lab-masks-and-gray-bitmaps-on-the-simulated-slm)); applies e^{jφ}; `phase_depth < 1` is a short LUT; `incidence_deg` is an oblique beam, its pattern seen shortened by cos θ across the reflected axis |
-| `System(*parts)` | the parts in the order light meets them. It is itself an element, so systems nest. `.trace(u)` gives every plane, `.show(u)` plots them, and `.parts` is a list you can edit |
+| `System(*parts)` | the parts in the order light meets them. It is itself an element, so systems nest. `.trace(u)` gives every plane, `.show(u)` plots them, `.parts` is a list you can edit, and `light="incoherent"` images under a lamp instead of a laser (intensities add, not fields) |
 | `Camera(shape, pitch_um, gain)` | `.capture(u)` gives counts on the Zelux grid, clipped at 10 bits. It ends the path, so it is not an element |
 
 Elements are defined in physical units and take the grid from the field they receive, so the
@@ -31,7 +31,6 @@ against:
 | `IdealFilter(H_fn, **p)` | a perfect LSI system, `U·H`; with `rect`, h is the sinc low-pass | 4f with a stop in the Fourier plane |
 | `IdealFourierTransform(f, shape=, dx_mm=)` | an infinite thin lens; input in its front focal plane | `System(FreeSpace(f), Lens(f, D), FreeSpace(f))` |
 | `Ideal4f(f1, f2, pupil, **p)` | infinite lenses; the output is inverted and magnified by f2/f1 | `FreeSpace(f1), Lens(f1), FreeSpace(f1), stop, FreeSpace(f2), Lens(f2), FreeSpace(f2)` |
-| `Incoherent(system, inverted=True)` | a lamp instead of a laser: intensities add, `I_out = PSF ∗ I_in`; one wavelength, a shift-invariant system | the average of the coherent images over random object phases |
 | `Fresnel(z)` | paraxial light (λ·f_max ≪ 1) | `FreeSpace(z)` |
 | `Fraunhofer(z, shape=, dx_mm=)` | far field, z ≫ D²/λ | `FreeSpace(z)` |
 

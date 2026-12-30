@@ -8,7 +8,6 @@ the same input and says how far apart they are.
 | IdealFilter(H_fn, **p)         | 4f with a stop in the Fourier plane (U·H; rect H ↔ sinc h)       |
 | IdealFourierTransform(f)       | System(FreeSpace(f), Lens(f, D), FreeSpace(f))                   |
 | Ideal4f(f1, f2, pupil, **p)    | FreeSpace(f1), Lens(f1), FreeSpace(f1), stop, FreeSpace(f2), ...  |
-| Incoherent(system)             | the same system under a lamp: averaged over random object phases  |
 | Fresnel(z)                     | FreeSpace(z): paraxial approximation                             |
 | Fraunhofer(z)                  | FreeSpace(z): far-field approximation, z ≫ D²/λ                  |
 
@@ -19,7 +18,7 @@ import numpy as np
 
 from onn.processing.field import Field, pad, resample
 from onn.sim_table.elements import Element
-from onn.sim_table.ops import _invert, convolve_h, filter_H, four_f, fourier_lens, fourier_lens_on
+from onn.sim_table.ops import filter_H, four_f, fourier_lens, fourier_lens_on
 
 
 class IdealFilter(Element):
@@ -72,33 +71,6 @@ class Ideal4f(Element):
     def __call__(self, u):
         H = self._pupil(u, **self.params) if self._pupil is not None else None
         return four_f(u, self.f1_mm, self.f2_mm, H)
-
-
-class Incoherent(Element):
-    """
-    An imaging system lit by an incoherent source (a lamp): object points don't interfere, so
-    intensities add instead of fields,
-        I_out = |s|² * I_in,   s = the system's response to one object pixel (|s|² is the PSF).
-    system: any coherent Field -> Field imaging system, e.g. a 4f. Only u.I of the input is
-    used. The output is a Field for show / Camera: its .I is the image, its phase (0) means
-    nothing, so don't propagate it further.
-    Assumes one wavelength, each grid pixel an independent emitter, and a shift-invariant
-    system whose output pitch is |M|·dx (Ideal4f, or two IdealFourierTransform), so object
-    pixel k images onto pixel −k (inverted=True, a 4f or a single lens) or k (False).
-    """
-
-    def __init__(self, system, inverted=True):
-        self.system, self.inverted = system, inverted
-
-    def __call__(self, u):
-        point = np.zeros(u.shape)
-        point[u.shape[0] // 2, u.shape[1] // 2] = 1
-        psf = self.system(u.with_u(point))
-        if psf.shape != u.shape:
-            raise ValueError(f"system output shape {psf.shape} != input shape {u.shape}")
-        obj = psf.with_u(_invert(u.I) if self.inverted else u.I)
-        image = convolve_h(obj, psf.I / psf.dx_mm ** 2)         # Σ over object pixels
-        return image.with_u(np.sqrt(np.maximum(image.u.real, 0)))   # FFT rounding dips below 0
 
 
 class Fresnel(Element):
@@ -199,31 +171,6 @@ def _selftest():
     assert iris_4f(obj).power < 0.95 * obj.power                  # the iris removed the ±2 orders
     r_wrong = compare(iris_4f, Ideal4f(f), obj, plot=False)
     assert r_wrong["rel_rms"] > 10 * r["rel_rms"], (r, r_wrong)
-
-    # incoherent 4f: the definition is an average of coherent images over random object phases
-    c = grid((64, 64), 0.02)
-    lens4f = Ideal4f(f, 2 * f, pupil=iris_at_fourier, radius_mm=1.0, f_mm=f)     # M = −2
-    bar = from_amp_phase(c, disk(c, 0.15, x0_mm=0.2, y0_mm=-0.1), tilt(c, 3.0))
-    rng = np.random.default_rng(0)
-    mean = np.mean([lens4f(bar * np.exp(2j * np.pi * rng.random(c.shape))).I for _ in range(2000)], axis=0)
-    img = Incoherent(lens4f)(bar)
-    assert img.dx_mm == 2 * c.dx_mm
-    assert np.linalg.norm(img.I - mean) < 0.05 * np.linalg.norm(mean)
-    # ... and an upright system (two 4f's) keeps the object's side
-    twice = System(Ideal4f(f), Ideal4f(f))
-    assert np.allclose(Incoherent(twice, inverted=False)(bar).I, bar.I)
-    # two points at Rayleigh's distance 0.61·λf/R dip by 26.5 % between them; a coherent
-    # in-phase pair at the same distance merges into one peak
-    p = grid((1024, 1024), 0.008)
-    R, half = 2.0, 6                                     # half-distance in px
-    f_r = 2 * half * p.dx_mm * R / (0.61 * p.wavelength_mm)
-    row = np.zeros(p.shape)
-    row[512, [512 - half, 512 + half]] = 1
-    rayleigh = Ideal4f(f_r, pupil=iris_at_fourier, radius_mm=R, f_mm=f_r)
-    I = Incoherent(rayleigh)(p.with_u(row)).I[512]
-    assert abs(I[512] / I[512 - half] - 0.735) < 0.01, I[512] / I[512 - half]
-    I = rayleigh(p.with_u(row)).I[512]
-    assert I[512] > I[512 - half]
 
     # Fresnel = FreeSpace for a paraxial beam; it drifts for a wide spectrum far off axis
     small = grid((512, 512), 0.008)

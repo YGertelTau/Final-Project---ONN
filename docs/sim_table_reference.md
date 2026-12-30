@@ -49,7 +49,7 @@ from onn.processing.fourier_spatial import (angle_to_position_mm, position_to_an
 from onn.processing.spots import (blobs, nearest_blob, spot_signal, peak_in_windows, bayer_mask,
                                   red_plane, SaturationError)
 from onn.sim_table.elements import Element, FreeSpace, Lens, Aperture, Slit, Mask, SLM, System, Camera, gray_to_phase
-from onn.sim_table.ideal import IdealFilter, IdealFourierTransform, Ideal4f, Incoherent, Fresnel, Fraunhofer, compare
+from onn.sim_table.ideal import IdealFilter, IdealFourierTransform, Ideal4f, Fresnel, Fraunhofer, compare
 from onn.sim_table.ops import (filter_H, convolve_h, circ, gauss, rect, iris_at_fourier, free_space,
                                propagate, lens, fourier_lens, fourier_lens_on, four_f)
 from onn.sim_table.view import show, show_H, show_frame
@@ -633,22 +633,37 @@ it, and so does the real SLM (`onn.hardware.meadowlark_slmsuite` re-exports it),
 ph = gray_to_phase(np.array([0, 511, 1023]))      # −2π/1024, −π, −2π
 ```
 
-### `System(*parts)`
+### `System(*parts, light="coherent")`
 Parts in the order light meets them. A System is itself a part, so systems nest.
 
 **Parameters**
 - `*parts` : parts (callables Field → Field).
+- `light` : `"coherent"` (a laser: fields add) or `"incoherent"` (a lamp: intensities add).
 
 **Attributes**
+- `.light` : str, as given (assignable).
 - `.parts` : list. Edit it in place to swap, add or remove a part.
 
 **Call** `sys(u)`
 - **Returns:** Field, the output of the last part. With no parts, `u` itself.
+- **With incoherent light:** the object's intensity convolved with the PSF, \|s\|² ∗ `u.I`, with
+  s the parts' response to one lit pixel. It equals the average of the coherent image over
+  random object phases.
+  - The parts must image their input: the same shape, pitch \|M\|·dx, shift-invariant. Upright
+    or inverted is found by itself.
+  - One pixel's light spreads widely. Between `FreeSpace` and `Lens` parts of focal length f the
+    frame needs N > λf/dx² pixels (2048 at 8 µm for f = 200 mm); `IdealFourierTransform` doesn't.
+  - Only `u.I` is used. The output's `.I` is the image and its phase is 0; it isn't a wave, so
+    put nothing after it but `show` (ignore the spectrum panel) or `Camera.capture`.
+  - Each grid pixel is an independent emitter of amplitude `u.A`, so compare intensities only
+    between runs on the same grid. One wavelength per call (the field's own).
+- **Raises** `ValueError`: an unknown `light`; incoherent light through parts that don't image.
 
 **Methods**
 - `.trace(u)`
   - **Returns:** list of `(label, Field)` tuples, `len(parts) + 1` long: `("input", u)`,
-    then `("after <repr of part>", field)` for each part.
+    then `("after <repr of part>", field)` for each part. With incoherent light only
+    `("input", u)` and `("image", field)`.
 - `.show(u, x_max_mm=None, f_max=None, panel_in=3.0)`
   - Plots every plane of `trace` with `show`.
   - **Returns:** a matplotlib Figure.
@@ -659,6 +674,10 @@ setup = System(FreeSpace(f), Lens(f, aperture_mm=0.8), FreeSpace(f))
 out = setup(u)
 planes = setup.trace(u)
 setup.parts[1] = Lens(f, aperture_mm=0.5)
+
+pts = from_amp_phase(g, disk(g, 0.004, x0_mm=-0.06) + disk(g, 0.004, x0_mm=0.06))
+lamp = System(IdealFourierTransform(f), Aperture(0.3), IdealFourierTransform(f), light="incoherent")
+img = lamp(pts)
 ```
 
 ### `Camera(shape=(1080, 1440), pitch_um=3.45, gain=1.0, max_count=1023, center_mm=(0.0, 0.0))`
@@ -814,35 +833,6 @@ Lens(f2), FreeSpace(f2).
 
 ```python
 v = Ideal4f(100, pupil=iris_at_fourier, radius_mm=0.3, f_mm=100)(u)
-```
-
-### `Incoherent(system, inverted=True)`
-An imaging system lit by an incoherent source (a lamp): object points don't interfere, so the
-image is the object's intensity convolved with the PSF, I_out = |s|² ∗ I_in.
-
-**Parameters**
-- `system` : a part or System that images, coherent on its own: `Ideal4f`, or two
-  `IdealFourierTransform` with parts between them. It must be shift-invariant, keep the grid's
-  shape, and have output pitch \|M\|·dx.
-- `inverted` : bool. True for a 4f or a single lens (x → −x), False for an upright image.
-
-**Call** `Incoherent(system)(u)`
-- `u` : Field. Only `u.I`, the object's intensity, is used; its phase is ignored.
-- **Returns:** Field on the system's output grid. Its `.I` is the image and its phase is 0.
-  It works in `show` and `Camera.capture`, but it isn't a wave: don't propagate it, and
-  ignore its spectrum panel.
-- The scale: each grid pixel is an independent emitter of amplitude `u.A`. Compare
-  intensities only between runs on the same grid.
-- **Raises** `ValueError`: the system changes the grid's shape.
-
-One wavelength per call (the field's own). For the PSF itself, pass a single lit pixel.
-
-**Practical counterpart:** the average of `system(u · e^{jφ}).I` over random phases φ, one per
-pixel.
-
-```python
-pts = from_amp_phase(g, disk(g, 0.004, x0_mm=-0.06) + disk(g, 0.004, x0_mm=0.06))
-img = Incoherent(Ideal4f(100, pupil=iris_at_fourier, radius_mm=0.3, f_mm=100))(pts)
 ```
 
 ### `Fresnel(z_mm)`

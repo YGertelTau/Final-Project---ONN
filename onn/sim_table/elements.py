@@ -21,7 +21,7 @@ import numpy as np
 from onn.lab_constants import (CAMERA_MAX_COUNT, CAMERA_PITCH_UM, CAMERA_SHAPE, SLM_BITS,
                                SLM_PITCH_UM, SLM_SHAPE, SLM_GRAY_SIGN)
 from onn.processing.field import disk, quadratic, resample
-from onn.sim_table.ops import propagate
+from onn.sim_table.ops import _invert, convolve_h, propagate
 
 _LEVELS = 2 ** SLM_BITS
 
@@ -197,19 +197,63 @@ class SLM(Mask):
 
 
 class System(Element):
-    """Parts in the order light meets them. A System is an element, so systems nest.
-    `parts` is a plain list: edit it to swap a part."""
+    """
+    Parts in the order light meets them. A System is an element, so systems nest.
+    `parts` is a plain list: edit it to swap a part.
 
-    def __init__(self, *parts):
-        self.parts = list(parts)
+    light: "coherent" (a laser, the default): fields go through the parts and interfere.
+    "incoherent" (a lamp): object points don't interfere, so the PSF acts on intensities,
+        I_out = |s|² * I_in,   s = the parts' response to one lit object pixel.
+    Then the system must image (its input is the object, its output the image, on the pitch
+    |M|·dx, shift-invariant), or it raises. Each pixel is an independent emitter, at the
+    field's one wavelength; only u.I counts. The output's .I is the image and its phase (0)
+    means nothing, so an incoherent System ends the light path: next is show or Camera.
+    """
+
+    def __init__(self, *parts, light="coherent"):
+        self.parts, self.light = list(parts), light
 
     def __call__(self, u):
+        if self.light == "incoherent":
+            return self._incoherent(u)
+        if self.light != "coherent":
+            raise ValueError(f'light must be "coherent" or "incoherent", got {self.light!r}')
+        return self._coherent(u)
+
+    def _coherent(self, u):
         for p in self.parts:
             u = p(u)
         return u
 
+    def _incoherent(self, u):
+        cy, cx = u.shape[0] // 2, u.shape[1] // 2
+        ky, kx = u.shape[0] // 8, u.shape[1] // 8
+
+        def response(row, col):              # intensity from one lit object pixel
+            point = np.zeros(u.shape)
+            point[row, col] = 1
+            return self._coherent(u.with_u(point))
+
+        psf = response(cy, cx)
+        off = response(cy + ky, cx + kx).I   # a second point tells upright from inverted
+        if psf.shape != u.shape:
+            raise ValueError(f"incoherent light: output shape {psf.shape} != input shape {u.shape}")
+        err = {s: np.abs(off - np.roll(psf.I, (s * ky, s * kx), (0, 1))).sum() for s in (1, -1)}
+        side = min(err, key=err.get)
+        if err[side] > 0.1 * psf.I.sum():
+            raise ValueError("incoherent light: the parts don't image their input shift-invariantly "
+                             "onto the pitch |M|·dx (a point an eighth of the frame off centre "
+                             "doesn't give the shifted PSF). If FreeSpace warns that light wraps: "
+                             "one pixel's light needs N > λf/dx² pixels, or use IdealFourierTransform")
+        obj = psf.with_u(u.I if side == 1 else _invert(u.I))
+        image = convolve_h(obj, psf.I / psf.dx_mm ** 2)              # Σ over object pixels
+        return image.with_u(np.sqrt(np.maximum(image.u.real, 0)))    # FFT rounding dips below 0
+
     def trace(self, u):
-        """[(label, field)] for the input and after every part."""
+        """[(label, field)] for the input and after every part. With incoherent light only the
+        input and the image: the PSF describes the whole system, not the planes inside it."""
+        if self.light == "incoherent":
+            return [("input", u), ("image", self(u))]
         planes = [("input", u)]
         for p in self.parts:
             u = p(u)
@@ -223,7 +267,8 @@ class System(Element):
         return show(*fields, titles=list(labels), **kw)
 
     def __repr__(self):
-        return "System(\n" + "".join(f"    {p!r},\n" for p in self.parts) + ")"
+        light = "" if self.light == "coherent" else f"    light={self.light!r},\n"
+        return "System(\n" + "".join(f"    {p!r},\n" for p in self.parts) + light + ")"
 
 
 class Camera:
@@ -300,6 +345,49 @@ def _selftest():
     nested = System(System(Aperture(0.3), FreeSpace(50)), Lens(200))
     assert np.allclose(flat_sys(beam).u, nested(beam).u)
     assert len(flat_sys.trace(beam)) == 4
+
+    # incoherent light = the average of coherent images over random object phases, inverted
+    # through one 4f and upright through two
+    from onn.sim_table.ideal import IdealFourierTransform
+    c, ft = grid((128, 128), 0.02), IdealFourierTransform(100.0)
+    four_f = [ft, Aperture(0.4), ft]
+    bar = from_amp_phase(c, disk(c, 0.15, x0_mm=0.2, y0_mm=-0.1), tilt(c, 3.0))
+    rng = np.random.default_rng(0)
+    for parts in (four_f, four_f + four_f):
+        mean = np.mean([System(*parts)(bar * np.exp(2j * np.pi * rng.random(c.shape))).I
+                        for _ in range(1000)], axis=0)
+        img = System(*parts, light="incoherent")(bar)
+        assert np.linalg.norm(img.I - mean) < 0.05 * np.linalg.norm(mean), len(parts)
+    # a real 4f gives the same image, on a frame wide enough for one pixel's light (N > λf/dx²)
+    c = grid((256, 256), 0.02)
+    bar = from_amp_phase(c, disk(c, 0.15, x0_mm=0.2, y0_mm=-0.1))
+    half = [FreeSpace(100), Lens(100), FreeSpace(100)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        img = System(*half, Aperture(0.4), *half, light="incoherent")(bar)
+    ideal = System(*four_f, light="incoherent")(bar)
+    assert np.linalg.norm(img.I - ideal.I) < 0.03 * np.linalg.norm(ideal.I)
+    # two points at Rayleigh's distance 0.61·λf/R dip by 26.5 % between them; the same pair,
+    # coherent and in phase, merges into one peak
+    p, R, k = grid((1024, 1024), 0.008), 2.0, 6          # k: half the distance, in px
+    f_r = 2 * k * p.dx_mm * R / (0.61 * p.wavelength_mm)
+    pair = np.zeros(p.shape)
+    pair[512, [512 - k, 512 + k]] = 1
+    ft = IdealFourierTransform(f_r)
+    I = System(ft, Aperture(R), ft, light="incoherent")(p.with_u(pair)).I[512]
+    assert abs(I[512] / I[512 - k] - 0.735) < 0.01, I[512] / I[512 - k]
+    I = System(ft, Aperture(R), ft)(p.with_u(pair)).I[512]
+    assert I[512] > I[512 - k]
+    # refused: an image magnified by 2 on an unchanged pitch, and an unknown light
+    twice = [FreeSpace(150), Lens(100), Aperture(0.4), FreeSpace(300)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for bad in (System(*twice, light="incoherent"), System(*twice, light="lamp")):
+            try:
+                bad(c)
+            except ValueError:
+                continue
+            assert False, f"{bad!r} must raise"
 
     # SLM: set_phase → phase round-trips to a gray level; a short LUT leaves a 0th order;
     # the field must be on the SLM pitch; outside the SLM area there is no light
